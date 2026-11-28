@@ -64,6 +64,8 @@ export const setAutostart = (enabled: boolean) => invoke("set_autostart", { enab
 export const setHotkeysSuspended = (suspended: boolean) => invoke("set_hotkeys_suspended", { suspended });
 export const runningApps = () => invoke<string[]>("running_apps");
 export const openConfigDir = () => invoke("open_config_dir");
+export const checkUpdate = () => invoke<{ version: string } | null>("check_update");
+export const installUpdate = () => invoke("install_update");
 export const preview = (template: string) =>
   invoke<{ text: string; cursorBack: number | null }>("preview", { template });
 

@@ -33,6 +33,19 @@ It watches what you type in any app and swaps triggers for their replacement.
 The installer is not code-signed yet, so Windows SmartScreen may warn you.
 Choose "More info" and then "Run anyway".
 
+KeySense checks for new versions when it starts and shows an "Update" button in the title bar.
+Updates are verified against the project's signing key before they install.
+
+## Releasing
+
+1. Bump `version` in `app/src-tauri/tauri.conf.json`, `app/src-tauri/Cargo.toml` and `app/package.json`.
+2. Merge to `main`, then tag it: `git tag v2.1.0 && git push origin v2.1.0`.
+3. The Release workflow builds and signs the installer and opens a draft release.
+   Publish the draft; installed copies pick it up on their next start.
+
+Signing needs the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets.
+If the key is lost, existing installs can no longer be updated.
+
 ## How triggers fire
 
 A snippet fires as soon as you finish typing its trigger.
@@ -50,7 +63,8 @@ You need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22+, [pnpm](ht
 cd app
 pnpm install
 pnpm tauri dev      # run with hot reload
-pnpm tauri build    # installer in app/src-tauri/target/release/bundle/nsis/
+pnpm tauri build --config src-tauri/tauri.unsigned.conf.json
+                    # installer in app/src-tauri/target/release/bundle/nsis/
 ```
 
 Checks that CI runs on every pull request:

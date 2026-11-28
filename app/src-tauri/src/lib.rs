@@ -34,6 +34,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![MINIMIZED]),
@@ -60,6 +61,8 @@ pub fn run() {
             commands::set_autostart,
             commands::set_hotkeys_suspended,
             commands::running_apps,
+            commands::check_update,
+            commands::install_update,
         ])
         .setup(|app| {
             let dir = app.path().app_config_dir()?;

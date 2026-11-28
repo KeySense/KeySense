@@ -3,8 +3,8 @@
   import { page } from "$app/state";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { getVersion } from "@tauri-apps/api/app";
-  import { Keyboard, Command, Package, Settings, Minus, Square, Copy, X } from "@lucide/svelte";
-  import { app, start, setPaused } from "$lib/store.svelte";
+  import { Keyboard, Command, Package, Settings, Minus, Square, Copy, X, ArrowDownToLine } from "@lucide/svelte";
+  import { app, start, setPaused, checkUpdate, installUpdate } from "$lib/store.svelte";
 
   let { children } = $props();
   start();
@@ -13,6 +13,22 @@
   let maximized = $state(false);
   let version = $state("");
   getVersion().then((v) => (version = v)); // single source: tauri.conf.json
+
+  // Offline or no release yet is normal; stay quiet unless an update exists.
+  let update = $state<{ version: string } | null>(null);
+  let updating = $state(false);
+  let updateError = $state("");
+  checkUpdate().then((u) => (update = u), () => {});
+  async function applyUpdate() {
+    updating = true;
+    updateError = "";
+    try {
+      await installUpdate(); // restarts the app on success
+    } catch (e) {
+      updateError = String(e);
+      updating = false;
+    }
+  }
   const syncMax = async () => (maximized = await win.isMaximized());
   syncMax();
   win.onResized(syncMax);
@@ -37,6 +53,18 @@
     {/if}
     <div data-tauri-drag-region class="h-full flex-1"></div>
 
+    {#if update}
+      <button
+        onclick={applyUpdate}
+        disabled={updating}
+        title={updateError || `Download v${update.version}, install it and restart KeySense`}
+        class="mr-2 flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold tracking-wide transition-colors disabled:opacity-60
+          {updateError ? 'bg-red/15 text-red' : 'bg-blue text-white hover:bg-[#0a82cf]'}"
+      >
+        <ArrowDownToLine size={13} />
+        {updating ? "UPDATING..." : updateError ? "UPDATE FAILED, RETRY" : `UPDATE TO V${update.version}`}
+      </button>
+    {/if}
     <button
       onclick={() => setPaused(!app.paused)}
       title={app.paused ? "Resume expansion" : "Pause expansion"}

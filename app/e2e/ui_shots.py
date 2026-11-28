@@ -79,6 +79,7 @@ window.__TAURI_INTERNALS__ = {
     if (cmd === "preview") return { text: args.template.replace("{cursor}", ""), cursorBack: args.template.includes("{cursor}") ? 0 : null };
     if (cmd === "plugin:window|is_maximized") return false;
     if (cmd === "plugin:app|version") return "2.0.0";
+    if (cmd === "check_update") return { version: "2.1.0" };
     return null;
   },
 };
