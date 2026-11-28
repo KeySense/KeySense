@@ -227,12 +227,16 @@ pub fn send(erase: usize, text: &str, left: usize) {
     unsafe { SendInput(&v, std::mem::size_of::<INPUT>() as i32) };
 }
 
+pub fn foreground_pid() -> u32 {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+    pid
+}
+
 /// File name of the foreground window's executable, e.g. `notepad.exe`.
 pub fn foreground_exe() -> Option<String> {
     unsafe {
-        let mut pid = 0;
-        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, foreground_pid()).ok()?;
         let mut buf = [0u16; 1024];
         let mut len = buf.len() as u32;
         let ok =

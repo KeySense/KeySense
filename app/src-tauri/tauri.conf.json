@@ -18,11 +18,12 @@
         "height": 720,
         "minWidth": 900,
         "minHeight": 600,
-        "visible": false
+        "visible": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost",
+      "devCsp": null
     }
   },
   "bundle": {

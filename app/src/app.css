@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+/* KeySense palette (img/Palette.png), dark-first. */
+@theme {
+  --color-bg: #0e0f11;
+  --color-surface: #16171a;
+  --color-surface-2: #1e2024;
+  --color-line: #2a2c31;
+  --color-text: #e8e8ea;
+  --color-muted: #8d9097;
+  --color-blue: #0372b9;
+  --color-blue-soft: #65a9d3;
+  --color-red: #ed1c24;
+  --color-ok: #3fb950;
+  --color-warn: #e3b341;
+
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  color-scheme: dark;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-blue) 45%, transparent);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-line);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: #3a3d44;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-blue-soft);
+  outline-offset: 2px;
+}

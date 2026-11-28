@@ -1,156 +1,115 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { Plus, Search, TriangleAlert, Keyboard } from "@lucide/svelte";
+  import { app } from "$lib/store.svelte";
+  import SnippetEditor from "$lib/SnippetEditor.svelte";
 
-  let name = $state("");
-  let greetMsg = $state("");
+  let query = $state("");
+  let editing = $state<{ packFile: string | null; index: number | null } | null>(null);
 
-  async function greet(event: Event) {
-    event.preventDefault();
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    greetMsg = await invoke("greet", { name });
-  }
+  const groups = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    return app.packs
+      .map((p) => ({
+        ...p,
+        rows: p.snippets
+          .map((s, i) => ({ ...s, i }))
+          .filter((s) => !q || s.trigger.toLowerCase().includes(q) || s.replace.toLowerCase().includes(q)),
+      }))
+      .filter((g) => g.rows.length || !q);
+  });
+  const total = $derived(app.packs.reduce((n, p) => n + p.snippets.length, 0));
+  const oneLine = (s: string) => s.replace(/\r?\n/g, " ↵ ").replace(/\t/g, "⇥ ");
 </script>
 
-<main class="container">
-  <h1>Welcome to Tauri + Svelte</h1>
-
-  <div class="row">
-    <a href="https://vite.dev" target="_blank">
-      <img src="/vite.svg" class="logo vite" alt="Vite Logo" />
-    </a>
-    <a href="https://tauri.app" target="_blank">
-      <img src="/tauri.svg" class="logo tauri" alt="Tauri Logo" />
-    </a>
-    <a href="https://svelte.dev" target="_blank">
-      <img src="/svelte.svg" class="logo svelte-kit" alt="SvelteKit Logo" />
-    </a>
+<div class="mx-auto max-w-5xl px-8 py-7">
+  <div class="mb-6 flex items-center gap-3">
+    <div class="relative flex-1">
+      <Search size={16} class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
+      <input
+        bind:value={query}
+        placeholder="Search {total} snippets"
+        spellcheck="false"
+        class="w-full rounded-xl border border-line bg-surface py-2.5 pl-10 pr-4 text-sm outline-none transition-colors placeholder:text-muted/70 focus:border-blue-soft/60"
+      />
+    </div>
+    <button
+      onclick={() => (editing = { packFile: null, index: null })}
+      class="flex items-center gap-2 rounded-xl bg-blue px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0a82cf]"
+    >
+      <Plus size={16} strokeWidth={2.25} />
+      New snippet
+    </button>
   </div>
-  <p>Click on the Tauri, Vite, and SvelteKit logos to learn more.</p>
 
-  <form class="row" onsubmit={greet}>
-    <input id="greet-input" placeholder="Enter a name..." bind:value={name} />
-    <button type="submit">Greet</button>
-  </form>
-  <p>{greetMsg}</p>
-</main>
+  {#if app.errors.length}
+    <div class="mb-6 rounded-xl border border-warn/30 bg-warn/[0.07] px-5 py-4">
+      <p class="mb-2 flex items-center gap-2 text-sm font-semibold text-warn">
+        <TriangleAlert size={16} />
+        {app.errors.length === 1 ? "1 problem" : `${app.errors.length} problems`} in your snippet files
+      </p>
+      <ul class="space-y-1 font-mono text-xs leading-relaxed text-text/80">
+        {#each app.errors as e}<li>{e}</li>{/each}
+      </ul>
+    </div>
+  {/if}
 
-<style>
-.logo.vite:hover {
-  filter: drop-shadow(0 0 2em #747bff);
-}
+  {#if app.ready && total === 0 && !app.errors.length}
+    <div class="grid place-items-center rounded-2xl border border-dashed border-line px-6 py-20 text-center">
+      <Keyboard size={36} strokeWidth={1.5} class="mb-4 text-blue-soft" />
+      <p class="mb-1 text-base font-semibold">No snippets yet</p>
+      <p class="mb-6 max-w-sm text-sm text-muted">Type a short trigger anywhere and KeySense replaces it with your text.</p>
+      <button
+        onclick={() => (editing = { packFile: null, index: null })}
+        class="rounded-xl bg-blue px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0a82cf]"
+      >
+        Create your first snippet
+      </button>
+    </div>
+  {/if}
 
-.logo.svelte-kit:hover {
-  filter: drop-shadow(0 0 2em #ff3e00);
-}
+  {#each groups as g (g.file)}
+    <section class="mb-8">
+      <div class="mb-2.5 flex items-baseline gap-2 px-1">
+        <h2 class="text-xs font-semibold uppercase tracking-[0.14em] text-muted">{g.name}</h2>
+        <span class="text-xs text-muted/60">{g.snippets.length}</span>
+      </div>
+      <div class="overflow-hidden rounded-xl border border-line bg-surface">
+        {#each g.rows as s (s.i)}
+          <button
+            onclick={() => (editing = { packFile: g.file, index: s.i })}
+            class="grid w-full grid-cols-[minmax(90px,150px)_1fr_auto] items-center gap-5 border-b border-line px-5 py-3.5 text-left transition-colors last:border-b-0 hover:bg-surface-2"
+          >
+            <span class="truncate">
+              <code class="rounded-md bg-blue/15 px-2 py-1 font-mono text-[13px] text-blue-soft">{s.trigger}</code>
+            </span>
+            <span class="truncate text-sm text-text/75"
+              >{#each oneLine(s.replace).split(/(\{[^{}]*\})/) as part, k}{#if k % 2}<span class="text-blue-soft">{part}</span
+                  >{:else}{part}{/if}{/each}</span
+            >
+            {#if s.word}
+              <span
+                title="Waits for space or punctuation"
+                class="rounded-md border border-line px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted"
+                >after space</span
+              >
+            {:else}
+              <span></span>
+            {/if}
+          </button>
+        {:else}
+          <p class="px-5 py-4 text-sm text-muted">Empty pack.</p>
+        {/each}
+      </div>
+    </section>
+  {/each}
 
-:root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
+  {#if query && !groups.length}
+    <p class="py-16 text-center text-sm text-muted">Nothing matches "{query}".</p>
+  {/if}
+</div>
 
-  color: #0f0f0f;
-  background-color: #f6f6f6;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-}
-
-.container {
-  margin: 0;
-  padding-top: 10vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-}
-
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: 0.75s;
-}
-
-.logo.tauri:hover {
-  filter: drop-shadow(0 0 2em #24c8db);
-}
-
-.row {
-  display: flex;
-  justify-content: center;
-}
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-
-a:hover {
-  color: #535bf2;
-}
-
-h1 {
-  text-align: center;
-}
-
-input,
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
-  transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
-}
-
-button {
-  cursor: pointer;
-}
-
-button:hover {
-  border-color: #396cd8;
-}
-button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
-}
-
-input,
-button {
-  outline: none;
-}
-
-#greet-input {
-  margin-right: 5px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
-  }
-
-  a:hover {
-    color: #24c8db;
-  }
-
-  input,
-  button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
-  }
-  button:active {
-    background-color: #0f0f0f69;
-  }
-}
-
-</style>
+{#if editing}
+  {#key editing}
+    <SnippetEditor {...editing} onclose={() => (editing = null)} />
+  {/key}
+{/if}

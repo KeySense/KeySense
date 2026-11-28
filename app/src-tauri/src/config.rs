@@ -114,6 +114,68 @@ pub fn load(dir: &Path) -> Loaded {
     out
 }
 
+/// Resolves a pack file name coming from the UI, refusing anything that could escape `packs/`.
+pub fn pack_path(dir: &Path, file: &str) -> Result<PathBuf, String> {
+    let ok_ext = file.ends_with(".yml") || file.ends_with(".yaml");
+    if !ok_ext || file.contains(['/', '\\', ':']) || file.starts_with('.') {
+        return Err(format!("invalid pack file name `{file}`"));
+    }
+    Ok(dir.join("packs").join(file))
+}
+
+/// Writes via a temp file + rename so a crash or the file watcher never sees half a file.
+fn write_atomic(path: &Path, contents: &str) -> Result<(), String> {
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, contents)
+        .and_then(|()| fs::rename(&tmp, path))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Saves a pack. Note: comments in hand-edited files are not preserved.
+pub fn save_pack(dir: &Path, file: &str, pack: &Pack) -> Result<(), String> {
+    let path = pack_path(dir, file)?;
+    if pack.name.trim().is_empty() {
+        return Err("pack name is empty".into());
+    }
+    if let Some(i) = pack.snippets.iter().position(|s| s.trigger.is_empty()) {
+        return Err(format!("snippet {} has an empty trigger", i + 1));
+    }
+    let yaml = serde_yaml::to_string(pack).map_err(|e| e.to_string())?;
+    write_atomic(&path, &yaml)
+}
+
+/// Creates an empty pack and returns its file name, derived from `name`.
+pub fn create_pack(dir: &Path, name: &str) -> Result<String, String> {
+    let slug: String = name
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if slug.is_empty() {
+        return Err("pack name needs at least one letter or digit".into());
+    }
+    let file = format!("{slug}.yml");
+    if pack_path(dir, &file)?.exists() {
+        return Err(format!("a pack file named {file} already exists"));
+    }
+    let pack = Pack {
+        name: name.trim().into(),
+        snippets: vec![],
+    };
+    save_pack(dir, &file, &pack)?;
+    Ok(file)
+}
+
+pub fn save_settings(dir: &Path, settings: &Settings) -> Result<(), String> {
+    let yaml = serde_yaml::to_string(settings).map_err(|e| e.to_string())?;
+    write_atomic(&dir.join("config.yml"), &yaml)
+}
+
 /// An instant trigger that is a prefix of another trigger fires first, so the longer one never can.
 fn shadowed(snippets: &[Snippet]) -> Vec<String> {
     let mut errors = Vec::new();
@@ -195,6 +257,52 @@ mod tests {
         };
         assert_eq!(shadowed(&[snip("gg", false), snip("ggwp", false)]).len(), 1);
         assert!(shadowed(&[snip("gg", true), snip("ggwp", false)]).is_empty());
+    }
+
+    #[test]
+    fn pack_path_rejects_escapes() {
+        let d = Path::new("C:/x");
+        assert!(pack_path(d, "work.yml").is_ok());
+        for bad in [
+            "../x.yml", "a/b.yml", "a\\b.yml", "C:x.yml", "x.txt", ".yml",
+        ] {
+            assert!(pack_path(d, bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn save_and_create_round_trip() {
+        let d = temp_dir("roundtrip");
+        load(&d);
+        let file = create_pack(&d, "  Work Emails! ").unwrap();
+        assert_eq!(file, "work-emails.yml");
+        assert!(create_pack(&d, "work emails").is_err());
+        let pack = Pack {
+            name: "Work Emails!".into(),
+            snippets: vec![Snippet {
+                trigger: ";hi".into(),
+                replace: "Olá,\n\tlinha {cursor}".into(),
+                word: true,
+            }],
+        };
+        save_pack(&d, &file, &pack).unwrap();
+        let l = load(&d);
+        let (_, got) = l.packs.iter().find(|(p, _)| p.ends_with(&file)).unwrap();
+        assert_eq!(got.snippets, pack.snippets);
+        assert!(save_pack(
+            &d,
+            &file,
+            &Pack {
+                name: "x".into(),
+                snippets: vec![Snippet {
+                    trigger: "".into(),
+                    replace: "".into(),
+                    word: false
+                }]
+            }
+        )
+        .is_err());
+        fs::remove_dir_all(&d).ok();
     }
 
     #[test]

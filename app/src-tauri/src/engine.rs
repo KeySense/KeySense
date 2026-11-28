@@ -64,6 +64,10 @@ pub fn spawn(
 }
 
 fn is_excluded(settings: &Settings) -> bool {
+    // Never expand inside KeySense itself, or typing a trigger into the editor would replace it.
+    if platform::foreground_pid() == std::process::id() {
+        return true;
+    }
     if settings.exclude.is_empty() {
         return false;
     }
