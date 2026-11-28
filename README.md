@@ -16,10 +16,13 @@ It watches what you type in any app and swaps triggers for their replacement.
 
 - **Snippets.** `;sig` becomes your e-mail signature, `btw` becomes `by the way`.
   Multiline text, tabs and accents (á, ç, ñ, ã) work on any keyboard layout.
-- **Variables.** `{date}`, `{time}`, `{clipboard}` and `{cursor}` (where the caret lands afterwards).
-- **Hotkeys.** Bind a shortcut like Ctrl+Alt+E to type text wherever the caret is.
+- **Variables.** `{date}`, `{time}`, `{clipboard}`, `{selection}`, `{cursor}` and `{key:enter}`, with filters like `{selection:upper}`.
+- **Hotkeys that do things.** Type text, open a link built from the highlighted text (search it on Google, translate it), or run your own script and type its output.
+  Hotkeys can be limited to specific apps.
+- **Programmable with real languages.** A `run` hotkey hands the selection to any command (Python, PowerShell, Node) and types back what it prints.
+  Commands from imported packs only run after you approve them.
 - **Packs.** Snippets live in plain YAML files you can share, import, export and switch on or off.
-  Templates for gaming chat and e-mail in Portuguese and Spanish are built in.
+  Templates for gaming chat, e-mail in Portuguese and Spanish, and web and text tools are built in.
 - **Stays out of the way.** Pause from the tray or a shortcut, exclude apps like games or terminals, start with Windows.
 
 ![Editing a snippet](img/screenshot-editor.png)

@@ -25,11 +25,16 @@ CTRL = 0x11
 ALT = 0x12
 F9 = 0x78
 HOTKEY_CHORD = "<ctrl+alt+shift+F9>"
+SELECTION_CASE = "<hello, select it, ctrl+alt+shift+F10>"
+F10 = 0x79
+HOME = 0x24
 E2E_PACK = Path(os.environ["APPDATA"], "com.keysense.app", "packs", "zz-e2e.yml")
 E2E_PACK_YAML = """name: E2E
 hotkeys:
   - keys: ctrl+alt+shift+F9
     replace: hotkey works
+  - keys: ctrl+alt+shift+F10
+    replace: "{selection:upper}"
 """
 F24 = 0x87
 
@@ -89,6 +94,7 @@ CASES = [
     ("btwn ", "btwn "),
     ("x;sig ", "xBest regards,\n "),  # symbol triggers fire anywhere
     (HOTKEY_CHORD, "hotkey works"),  # global hotkey, typed after the keys are released
+    (SELECTION_CASE, "HELLO"),  # {selection}: Ctrl+C round-trip, then typed over the selection
 ]
 
 
@@ -109,6 +115,15 @@ def wait_foreground(root: tk.Tk, timeout: float = 3.0) -> bool:
             return True
         time.sleep(0.05)
     return False
+
+
+def has_clipboard(root: tk.Tk) -> bool:
+    """True when the clipboard holds text Tk can read."""
+    try:
+        root.clipboard_get()
+        return True
+    except tk.TclError:
+        return False
 
 
 def chord(vks: list[int]) -> None:
@@ -151,6 +166,11 @@ def run_cases() -> int:
             continue
         if typed == HOTKEY_CHORD:
             chord([CTRL, ALT, SHIFT, F9])
+        elif typed == SELECTION_CASE:
+            type_keys("hello")
+            chord([SHIFT, HOME])
+            clip_before = root.clipboard_get() if has_clipboard(root) else None
+            chord([CTRL, ALT, SHIFT, F10])
         else:
             type_keys(typed)
         deadline = time.time() + 1.5
@@ -158,6 +178,8 @@ def run_cases() -> int:
             root.update()
             time.sleep(0.05)
         got = box.get("1.0", "end-1c")
+        if typed == SELECTION_CASE and has_clipboard(root) and root.clipboard_get() != clip_before:
+            failures.append((typed, "clipboard restored", "clipboard changed"))
         want = typed if expected is None else expected
         status = "ok  " if got == want else "FAIL"
         print(f"{status} {typed!r:12} -> {got!r}")

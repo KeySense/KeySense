@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Download, Upload, Plus, Trash2, Check, Package } from "@lucide/svelte";
+  import { Download, Upload, Plus, Trash2, Check, Package, ShieldAlert } from "@lucide/svelte";
   import {
     app,
+    approveCommands,
     createPack,
     deletePack,
     exportPack,
@@ -103,6 +104,22 @@
           </button>
         </div>
         {#if p.description}<p class="mt-3 text-sm leading-relaxed text-muted">{p.description}</p>{/if}
+        {#if p.pendingCommands.length}
+          <div class="mt-4 rounded-lg border border-warn/30 bg-warn/[0.07] p-3">
+            <p class="mb-2 flex items-center gap-1.5 text-xs font-semibold text-warn">
+              <ShieldAlert size={14} /> Wants to run these commands on your PC
+            </p>
+            <ul class="mb-3 space-y-1">
+              {#each p.pendingCommands as c}<li class="break-all rounded bg-bg px-2 py-1 font-mono text-[11px] text-text/85">{c}</li>{/each}
+            </ul>
+            <button
+              onclick={() => act(() => approveCommands(p.file), () => `Approved commands in ${p.name}.`)}
+              class="rounded-lg border border-warn/40 px-3 py-1.5 text-xs font-semibold text-warn hover:bg-warn/10"
+            >
+              I trust these, allow them
+            </button>
+          </div>
+        {/if}
         <div class="mt-auto flex items-center gap-1 pt-4">
           <span class="mr-auto text-xs text-muted">
             {count(p.snippets.length, "snippet")}{#if p.hotkeys.length}&nbsp;· {count(p.hotkeys.length, "hotkey")}{/if}
@@ -135,9 +152,11 @@
       <article class="flex flex-col rounded-xl border border-dashed border-line p-5">
         <div class="mb-3 grid size-9 place-items-center rounded-lg bg-blue/15 text-blue-soft"><Package size={18} /></div>
         <h3 class="font-semibold">{t.name}</h3>
-        <p class="mt-1 mb-4 text-sm leading-relaxed text-muted">{t.description || count(t.snippets, "snippet")}</p>
+        <p class="mt-1 mb-4 text-sm leading-relaxed text-muted">{t.description}</p>
         <div class="mt-auto flex items-center justify-between">
-          <span class="text-xs text-muted">{count(t.snippets, "snippet")}</span>
+          <span class="text-xs text-muted">
+            {[t.snippets && count(t.snippets, "snippet"), t.hotkeys && count(t.hotkeys, "hotkey")].filter(Boolean).join(" · ")}
+          </span>
           {#if installed(t)}
             <span class="flex h-[30px] items-center gap-1 text-xs font-semibold text-ok"><Check size={14} /> Installed</span>
           {:else}

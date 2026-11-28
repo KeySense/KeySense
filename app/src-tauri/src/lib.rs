@@ -2,6 +2,7 @@ mod commands;
 mod config;
 mod engine;
 mod expand;
+mod keys;
 mod matcher;
 mod platform;
 
@@ -63,16 +64,22 @@ pub fn run() {
             commands::running_apps,
             commands::check_update,
             commands::install_update,
+            commands::approve_commands,
+            commands::altgr_conflict,
         ])
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             let paused = Arc::new(AtomicBool::new(false));
             let handle = app.handle().clone();
+            let (h_err, h_focus) = (app.handle().clone(), app.handle().clone());
             let tx = engine::spawn(
-                vec![],
-                Default::default(),
                 paused.clone(),
-                Box::new(move || handle.clipboard().read_text().ok()),
+                engine::Io {
+                    clipboard: Box::new(move || handle.clipboard().read_text().ok()),
+                    on_error: Arc::new(move |e| commands::report_error(&h_err, e)),
+                    on_focus: Box::new(move || commands::refresh_hotkeys(&h_focus)),
+                    dir: dir.clone(),
+                },
             );
             platform::start_hook(tx.clone());
 
@@ -96,6 +103,7 @@ pub fn run() {
                 loaded: Mutex::default(),
                 pause_item,
                 hotkeys: Mutex::default(),
+                active_hotkeys: Mutex::default(),
                 hotkeys_suspended: AtomicBool::new(false),
             });
             commands::reload(app.handle());

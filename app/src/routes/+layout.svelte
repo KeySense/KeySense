@@ -3,6 +3,7 @@
   import { page } from "$app/state";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { getVersion } from "@tauri-apps/api/app";
+  import { listen } from "@tauri-apps/api/event";
   import { Keyboard, Command, Package, Settings, Minus, Square, Copy, X, ArrowDownToLine } from "@lucide/svelte";
   import { app, start, setPaused, checkUpdate, installUpdate } from "$lib/store.svelte";
 
@@ -13,6 +14,10 @@
   let maximized = $state(false);
   let version = $state("");
   getVersion().then((v) => (version = v)); // single source: tauri.conf.json
+
+  // Hotkey actions run in other apps; failures (bad link, script error) land here.
+  let toast = $state<string | null>(null);
+  listen<string>("action-error", (e) => (toast = e.payload));
 
   // Offline or no release yet is normal; stay quiet unless an update exists.
   let update = $state<{ version: string } | null>(null);
@@ -122,4 +127,13 @@
       {@render children()}
     </main>
   </div>
+
+  {#if toast}
+    <div role="alert" class="fixed bottom-5 left-1/2 z-30 flex max-w-xl -translate-x-1/2 items-start gap-3 rounded-xl border border-red/40 bg-surface px-4 py-3 shadow-2xl shadow-black/60">
+      <p class="min-w-0 break-words font-mono text-xs leading-relaxed text-red">{toast}</p>
+      <button onclick={() => (toast = null)} aria-label="Dismiss" class="grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-text">
+        <X size={14} />
+      </button>
+    </div>
+  {/if}
 </div>
