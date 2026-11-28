@@ -1,47 +1,14 @@
-# Byte-compiled / optimized / DLL files
-__pycache__/
-*.py[cod]
-*$py.class
+# Node
+node_modules/
 
-# node_modules
-node_modules
-package-lock.json
-
-# Distribution / packaging
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
-
-# PyInstaller
-*.manifest
-*.spec
-.pypirc
+# Rust / Tauri build output
+target/
 
 # Environments
 .env
-.venv
-env/
-venv/
-ENV/
-env.bak/
-venv.bak/
+.env.*
+!.env.example
 
-# pyenv
-.python-version
-
-# node-modules global
-node_modules/
+# Python (e2e scripts)
+__pycache__/
+.venv/
