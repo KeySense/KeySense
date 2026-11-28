@@ -54,8 +54,9 @@ jobs:
         working-directory: app/src-tauri
         run: cargo test
 
+      # PRs have no access to the signing key, so skip the signed updater bundle.
       - name: Build installer
-        run: pnpm tauri build
+        run: pnpm tauri build --config src-tauri/tauri.unsigned.conf.json
 
       - uses: actions/upload-artifact@v4
         with:

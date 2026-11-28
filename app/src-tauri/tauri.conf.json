@@ -49,6 +49,18 @@
       "nsis": {
         "installMode": "currentUser"
       }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA1RkU0MTRDNjE5MDI5MkIKUldRcktaQmhURUgrQlowdTl6VXM5M2hlb0UraTNPYzg4dXNQZ2Jpb1ZNTnlQZnd2NXlCeVBBbEkK",
+      "endpoints": [
+        "https://github.com/KeySense/KeySense/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }
