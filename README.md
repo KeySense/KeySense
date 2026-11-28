@@ -1,4 +1,4 @@
-<img src="https://raw.githubusercontent.com/KeySense/KeySense/master/img/KeySense%20README.png" alt="KeySense logo"/>
+<img src="https://raw.githubusercontent.com/KeySense/KeySense/main/img/KeySense%20README.png" alt="KeySense logo"/>
 
 > Type a short trigger anywhere, get the full text. `gg` becomes `good game`.
 
