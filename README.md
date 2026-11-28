@@ -1,38 +1,93 @@
-<img src="https://raw.githubusercontent.com/KeySense/KeySense/master/img/KeySense%20README.png" alt="KeySense logo"/>
-<!-- ![KeySense logo](https://raw.githubusercontent.com/KeySense/KeySense/master/img/KeySenseFullWithoutBg.png) -->
+<img src="https://raw.githubusercontent.com/KeySense/KeySense/main/img/KeySense%20README.png" alt="KeySense logo"/>
 
-> KeySense is a Python-based text and scripting replacer with its own interpreter language, compatible with various language encodings.
+> Type a short trigger anywhere, get the full text. `gg` becomes `good game`.
 
-![GitHub release (latest by date)](https://img.shields.io/badge/release-v1.1.0-green)
-![language (python)](https://img.shields.io/badge/language-python-blue)
-![language (rust)](https://img.shields.io/badge/language-rust-orange)
+![release](https://img.shields.io/github/v/release/KeySense/KeySense)
+![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-blue)
+![built with](https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri-orange)
 ![license](https://img.shields.io/badge/license-GPL--3.0-yellow)
 
-#### What is a KeySense?
+![KeySense snippets page](img/screenshot-snippets.png)
 
-KeySense is a versatile tool crafted in Python, designed to streamline text manipulation and script execution through its proprietary interpreter. Offering compatibility with a wide array of language encodings, KeySense serves as a dynamic solution for developers and enthusiasts alike.
+## What it does
 
-At its core, KeySense acts as a bridge between users and their textual content, enabling swift replacement and modification through its intuitive interface. Its interpreter language empowers users to execute scripts seamlessly, leveraging the flexibility of Python to automate tasks and enhance workflow efficiency.
-___
+KeySense is a text expander that runs in your tray.
+It watches what you type in any app and swaps triggers for their replacement.
 
-## Key Features
-* **Text Replacement:** KeySense excels in swiftly replacing and manipulating text within various documents or scripts. Users can efficiently search for specific patterns or strings and replace them with desired content
-  
-* **Scripting Interpreter:** With its own interpreter language, KeySense enables users to execute scripts directly within its environment. This feature enhances automation capabilities, allowing users to perform complex tasks programmatically without the need for external tools.
+- **Snippets.** `;sig` becomes your e-mail signature, `btw` becomes `by the way`.
+  Multiline text, tabs and accents (á, ç, ñ, ã) work on any keyboard layout.
+- **Variables.** `{date}`, `{time}`, `{clipboard}` and `{cursor}` (where the caret lands afterwards).
+- **Hotkeys.** Bind a shortcut like Ctrl+Alt+E to type text wherever the caret is.
+- **Packs.** Snippets live in plain YAML files you can share, import, export and switch on or off.
+  Templates for gaming chat and e-mail in Portuguese and Spanish are built in.
+- **Stays out of the way.** Pause from the tray or a shortcut, exclude apps like games or terminals, start with Windows.
 
-* **Cross-Platform Compatibility:** KeySense is designed to run on multiple operating systems, including Windows, macOS, and Linux. This ensures broad accessibility and seamless integration into different development environments, enhancing its versatility and usability.
+![Editing a snippet](img/screenshot-editor.png)
 
-* **User-Friendly Interface:** KeySense offers an intuitive user interface that simplifies text manipulation and script execution tasks. The interface is designed to be user-friendly, allowing both novice and experienced users to navigate and utilize the tool effectively.
+## Install
 
-* **Documentation and Support:** KeySense provides comprehensive documentation and support resources to assist users in leveraging its features effectively. This includes tutorials, guides, and a community forum where users can seek assistance, share insights, and collaborate with fellow developers.
+1. Download `KeySense_x.y.z_x64-setup.exe` from [Releases](https://github.com/KeySense/KeySense/releases).
+2. Run it. No admin rights needed; it installs for your user only.
+3. KeySense opens with an example pack. Type `gg` in any app to try it.
 
-## Get Started
+The installer is not code-signed yet, so Windows SmartScreen may warn you.
+Choose "More info" and then "Run anyway".
+
+## How triggers fire
+
+A snippet fires as soon as you finish typing its trigger.
+Triggers that start with a letter only fire at the start of a word, so `gg` never fires inside `eggs`.
+Triggers that start with a symbol, like `;sig`, fire anywhere.
+Turn on "After space or punctuation" for a snippet that should wait until the word is finished.
+
+The full file format, variables and hotkey syntax are in [docs/pack-format.md](docs/pack-format.md).
+
+## Build from source
+
+You need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22+, [pnpm](https://pnpm.io) and the Visual Studio C++ Build Tools.
 
 ```shell
+cd app
+pnpm install
+pnpm tauri dev      # run with hot reload
+pnpm tauri build    # installer in app/src-tauri/target/release/bundle/nsis/
 ```
+
+Checks that CI runs on every pull request:
+
+```shell
+cd app
+pnpm check
+cd src-tauri
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+Two end-to-end scripts drive the real UI and keyboard; see the docstrings in `app/e2e/`.
+`expand_test.py` types into a real window, so keep your hands off the keyboard while it runs.
+
+## Project layout
+
+```
+app/src/                    Svelte UI (Snippets, Hotkeys, Packs, Settings)
+app/src-tauri/src/
+  matcher.rs                trigger matching, pure and unit-tested
+  expand.rs                 variable expansion, pure and unit-tested
+  config.rs                 YAML packs and settings
+  engine.rs                 ties keyboard events to matching and typing
+  platform/windows.rs       keyboard hook and text injection (all Win32 calls)
+  commands.rs               everything the UI can ask the backend to do
+app/src-tauri/packs/        bundled example pack and templates
+```
+
+KeySense only keeps the last few typed characters in memory to match triggers.
+It never logs or stores keystrokes.
+
 ## Donations
 
-KeySense is a freely available, open-source software crafted during our limited free time. If you find value in the project and wish to contribute to its ongoing development, kindly consider making a small donation. Your support is genuinely appreciated!
+KeySense is free, open-source software built in our spare time.
+If it saves you time, consider a small donation.
 
 [Donate with PayPal](https://www.paypal.me/ILIAMFTW)
 

@@ -1,0 +1,39 @@
+# KeySense example pack. Edit freely; changes apply as soon as you save.
+# Format: docs/pack-format.md
+name: Examples
+description: "Starter snippets showing every feature: instant and word triggers, multiline text, accents and variables."
+snippets:
+  - trigger: gg
+    replace: good game
+
+  - trigger: t1
+    replace: This is a test of plain text!
+
+  - trigger: t2
+    replace: |-
+      This is a text containing text in different lines
+      This is line number One
+      This is line number two
+
+  - trigger: t3
+    replace: "This is a text with tab simulations\n\tThis is line number One with one Tab\n\t\tThis is line number two with two tabs"
+
+  - trigger: t4
+    replace: "Esto es un test en español, creado para testear diferentes acentos como: á é í ó ú ñ Á É Í Ó Ú Ñ"
+
+  - trigger: t5
+    replace: "Aqui um teste em português com o objetivo de testar os diferentes acentos da língua, tais que: á Á é É í Í ó Ó ú Ú â Â ê Ê î Î ô Ô û Û ã Ã õ Õ ç Ç"
+
+  - trigger: ;now
+    replace: "{date:%d/%m/%Y} {time}"
+
+  # word: true waits for space/Enter/punctuation before expanding.
+  # Use it when the trigger is also the start of real words or of a longer trigger.
+  - trigger: btw
+    replace: by the way
+    word: true
+
+  - trigger: ;sig
+    replace: |-
+      Best regards,
+      {cursor}

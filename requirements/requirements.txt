@@ -1,3 +1,0 @@
-pynput>=1.7.6
-pathlib>=1.0.1
-pyyaml>=6.0

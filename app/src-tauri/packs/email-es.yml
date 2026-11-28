@@ -1,0 +1,17 @@
+name: E-mail (Español)
+description: Saludos y despedidas para correos en español.
+snippets:
+  - trigger: ;buenos
+    replace: "Buenos días, {cursor}"
+  - trigger: ;buenas
+    replace: "Buenas tardes, {cursor}"
+  - trigger: ;gracias
+    replace: ¡Muchas gracias por su respuesta!
+  - trigger: ;saludos
+    replace: |-
+      Saludos cordiales,
+      {cursor}
+  - trigger: ;reunion
+    replace: ¿Podemos agendar una reunión para {cursor}?
+  - trigger: ;hoy
+    replace: "{date:%d/%m/%Y}"
