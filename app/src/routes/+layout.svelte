@@ -2,6 +2,7 @@
   import "../app.css";
   import { page } from "$app/state";
   import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { getVersion } from "@tauri-apps/api/app";
   import { Keyboard, Command, Package, Settings, Minus, Square, Copy, X } from "@lucide/svelte";
   import { app, start, setPaused } from "$lib/store.svelte";
 
@@ -10,6 +11,8 @@
 
   const win = getCurrentWindow();
   let maximized = $state(false);
+  let version = $state("");
+  getVersion().then((v) => (version = v)); // single source: tauri.conf.json
   const syncMax = async () => (maximized = await win.isMaximized());
   syncMax();
   win.onResized(syncMax);
@@ -84,7 +87,7 @@
           {item.label}
         </a>
       {/each}
-      <span class="mt-auto text-[10px] tracking-wide text-muted/70">v2.0.0</span>
+      <span class="mt-auto text-[10px] tracking-wide text-muted/70">{version && `v${version}`}</span>
     </nav>
 
     <main class="min-h-0 flex-1 overflow-y-auto">
