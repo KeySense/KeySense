@@ -227,6 +227,61 @@ pub fn send(erase: usize, text: &str, left: usize) {
     unsafe { SendInput(&v, std::mem::size_of::<INPUT>() as i32) };
 }
 
+/// Hotkeys fire while Ctrl/Alt/Shift/Win are still held; typing then would send shortcuts
+/// (Ctrl+A...) instead of text. Waits up to `max` for them to be released.
+pub fn wait_modifiers_released(max: std::time::Duration) {
+    let start = std::time::Instant::now();
+    let held = || {
+        [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
+            .into_iter()
+            .any(down)
+    };
+    while held() && start.elapsed() < max {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// Executable names of programs with a visible window, for the exclusion picker.
+pub fn running_apps() -> Vec<String> {
+    use windows::core::BOOL;
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowLongPtrW, GetWindowTextLengthW, IsWindowVisible, GWL_EXSTYLE,
+        WS_EX_TOOLWINDOW,
+    };
+
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let pids = &mut *(lparam.0 as *mut Vec<u32>);
+        let tool = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4);
+        if IsWindowVisible(hwnd).as_bool()
+            && !tool
+            && cloaked == 0
+            && GetWindowTextLengthW(hwnd) > 0
+        {
+            let mut pid = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            pids.push(pid);
+        }
+        true.into()
+    }
+
+    let mut pids: Vec<u32> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(collect), LPARAM(&mut pids as *mut _ as isize));
+    }
+    let me = std::process::id();
+    let mut names: Vec<String> = pids
+        .into_iter()
+        .filter(|&p| p != me)
+        .filter_map(exe_of)
+        .collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    names
+}
+
 pub fn foreground_pid() -> u32 {
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
@@ -235,8 +290,12 @@ pub fn foreground_pid() -> u32 {
 
 /// File name of the foreground window's executable, e.g. `notepad.exe`.
 pub fn foreground_exe() -> Option<String> {
+    exe_of(foreground_pid())
+}
+
+fn exe_of(pid: u32) -> Option<String> {
     unsafe {
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, foreground_pid()).ok()?;
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = [0u16; 1024];
         let mut len = buf.len() as u32;
         let ok =

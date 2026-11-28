@@ -1,6 +1,7 @@
 # KeySense example pack. Edit freely; files in this folder reload from the tray menu.
 # Format: docs/pack-format.md
 name: Examples
+description: "Starter snippets showing every feature: instant and word triggers, multiline text, accents and variables."
 snippets:
   - trigger: gg
     replace: good game

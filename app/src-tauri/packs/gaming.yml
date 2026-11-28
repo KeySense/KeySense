@@ -1,0 +1,21 @@
+name: Gaming
+description: Quick chat for games. Waits for space or Enter so normal words stay untouched.
+snippets:
+  - trigger: wp
+    replace: well played
+    word: true
+  - trigger: glhf
+    replace: good luck, have fun
+    word: true
+  - trigger: brb
+    replace: be right back
+    word: true
+  - trigger: afk
+    replace: away from keyboard
+    word: true
+  - trigger: omw
+    replace: on my way
+    word: true
+  - trigger: ty
+    replace: thank you
+    word: true

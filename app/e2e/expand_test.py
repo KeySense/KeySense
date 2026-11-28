@@ -3,6 +3,7 @@
 Opens a real Tk text box, types into it with *untagged* ``SendInput`` virtual-key events
 (exactly what a physical keyboard produces), then asserts on what the box contains.
 KeySense must already be running with the bundled example pack and must not be paused.
+For the hotkey case it drops a temporary pack into the config folder and removes it after.
 The engine reacts to focus changes, so keep hands off the keyboard and mouse while it runs.
 
 Run: ``uv run --no-project python app/e2e/expand_test.py``
@@ -10,14 +11,26 @@ Run: ``uv run --no-project python app/e2e/expand_test.py``
 
 import ctypes
 import ctypes.wintypes as wt
+import os
 import sys
 import time
 import tkinter as tk
+from pathlib import Path
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 user32.GetForegroundWindow.restype = wt.HWND
 KEYUP = 0x0002
 SHIFT = 0x10
+CTRL = 0x11
+ALT = 0x12
+F9 = 0x78
+HOTKEY_CHORD = "<ctrl+alt+shift+F9>"
+E2E_PACK = Path(os.environ["APPDATA"], "com.keysense.app", "packs", "zz-e2e.yml")
+E2E_PACK_YAML = """name: E2E
+hotkeys:
+  - keys: ctrl+alt+shift+F9
+    replace: hotkey works
+"""
 F24 = 0x87
 
 
@@ -75,6 +88,7 @@ CASES = [
     ("btw.", "by the way."),  # ...and keeps it
     ("btwn ", "btwn "),
     ("x;sig ", "xBest regards,\n "),  # symbol triggers fire anywhere
+    (HOTKEY_CHORD, "hotkey works"),  # global hotkey, typed after the keys are released
 ]
 
 
@@ -97,7 +111,26 @@ def wait_foreground(root: tk.Tk, timeout: float = 3.0) -> bool:
     return False
 
 
+def chord(vks: list[int]) -> None:
+    """Press keys in order, then release them in reverse, like a human shortcut."""
+    for vk in vks:
+        press(vk)
+    time.sleep(0.05)
+    for vk in reversed(vks):
+        press(vk, up=True)
+
+
 def main() -> int:
+    """Install the temporary hotkey pack, run every case, and always clean up."""
+    E2E_PACK.write_text(E2E_PACK_YAML, encoding="utf-8")
+    time.sleep(1)  # let the file watcher register the hotkey
+    try:
+        return run_cases()
+    finally:
+        E2E_PACK.unlink(missing_ok=True)
+
+
+def run_cases() -> int:
     """Run every case in a fresh text box and report mismatches."""
     sys.stdout.reconfigure(encoding="utf-8")
     root = tk.Tk()
@@ -116,7 +149,10 @@ def main() -> int:
         if not wait_foreground(root):
             failures.append((typed, "<test window focused>", "<focus elsewhere>"))
             continue
-        type_keys(typed)
+        if typed == HOTKEY_CHORD:
+            chord([CTRL, ALT, SHIFT, F9])
+        else:
+            type_keys(typed)
         deadline = time.time() + 1.5
         while time.time() < deadline:
             root.update()

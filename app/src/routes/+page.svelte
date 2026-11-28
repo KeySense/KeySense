@@ -72,8 +72,9 @@
       <div class="mb-2.5 flex items-baseline gap-2 px-1">
         <h2 class="text-xs font-semibold uppercase tracking-[0.14em] text-muted">{g.name}</h2>
         <span class="text-xs text-muted/60">{g.snippets.length}</span>
+        {#if !g.enabled}<span class="rounded border border-line px-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">off</span>{/if}
       </div>
-      <div class="overflow-hidden rounded-xl border border-line bg-surface">
+      <div class="overflow-hidden rounded-xl border border-line bg-surface {g.enabled ? '' : 'opacity-50'}">
         {#each g.rows as s (s.i)}
           <button
             onclick={() => (editing = { packFile: g.file, index: s.i })}

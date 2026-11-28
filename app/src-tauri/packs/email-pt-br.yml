@@ -1,0 +1,17 @@
+name: E-mail (Português)
+description: Saudações e fechamentos para e-mails em português.
+snippets:
+  - trigger: ;bomdia
+    replace: "Bom dia, {cursor}"
+  - trigger: ;boatarde
+    replace: "Boa tarde, {cursor}"
+  - trigger: ;obg
+    replace: Muito obrigado pelo retorno!
+  - trigger: ;att
+    replace: |-
+      Atenciosamente,
+      {cursor}
+  - trigger: ;reuniao
+    replace: Podemos marcar uma reunião para {cursor}?
+  - trigger: ;hoje
+    replace: "{date:%d/%m/%Y}"

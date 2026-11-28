@@ -21,6 +21,9 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+/// Argument the autostart entry passes so a login launch starts hidden in the tray.
+const MINIMIZED: &str = "--minimized";
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -30,6 +33,16 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![MINIMIZED]),
+        ))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, sc, ev| commands::on_shortcut(app, sc, ev.state))
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::save_pack,
@@ -38,6 +51,15 @@ pub fn run() {
             commands::set_paused,
             commands::preview,
             commands::open_config_dir,
+            commands::set_pack_enabled,
+            commands::delete_pack,
+            commands::templates,
+            commands::install_template,
+            commands::import_pack,
+            commands::export_pack,
+            commands::set_autostart,
+            commands::set_hotkeys_suspended,
+            commands::running_apps,
         ])
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
@@ -70,9 +92,15 @@ pub fn run() {
                 tx,
                 loaded: Mutex::default(),
                 pause_item,
+                hotkeys: Mutex::default(),
+                hotkeys_suspended: AtomicBool::new(false),
             });
             commands::reload(app.handle());
             commands::watch(app.handle().clone());
+            // Started by Windows at login: stay in the tray.
+            if !std::env::args().any(|a| a == MINIMIZED) {
+                show_main(app.handle());
+            }
 
             TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().cloned().expect("bundled icon"))

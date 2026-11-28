@@ -7,12 +7,15 @@ use crate::platform;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
+use std::time::Duration;
 
 pub enum Msg {
     Key(KeyEvent),
     /// Foreground window changed.
     Focus,
     Reload(Vec<Snippet>, Settings),
+    /// A hotkey fired: type this template at the caret.
+    Type(String),
 }
 
 pub type Clipboard = Box<dyn Fn() -> Option<String> + Send>;
@@ -39,28 +42,37 @@ pub fn spawn(
                     excluded = is_excluded(&settings);
                     matcher.feed(KeyEvent::Reset);
                 }
-                Msg::Key(_) if excluded || paused.load(Ordering::Relaxed) => {
+                Msg::Key(_) | Msg::Type(_) if excluded || paused.load(Ordering::Relaxed) => {
                     matcher.feed(KeyEvent::Reset);
                 }
                 Msg::Key(k) => {
-                    let Some(fire) = matcher.feed(k) else {
-                        continue;
-                    };
-                    let e = expand(&fire.replace, &chrono::Local::now(), &*clipboard);
-                    let mut text = e.text;
-                    let mut left = e.cursor_back.unwrap_or(0);
-                    if let Some(c) = fire.suffix {
-                        text.push(c);
-                        if e.cursor_back.is_some() {
-                            left += 1;
-                        }
+                    if let Some(fire) = matcher.feed(k) {
+                        type_template(&fire.replace, fire.erase, fire.suffix, &clipboard);
                     }
-                    platform::send(fire.erase, &text, left);
+                }
+                Msg::Type(template) => {
+                    platform::wait_modifiers_released(Duration::from_secs(1));
+                    matcher.feed(KeyEvent::Reset);
+                    type_template(&template, 0, None, &clipboard);
                 }
             }
         }
     });
     tx
+}
+
+/// Erases `erase` chars, types the expanded template plus `suffix`, and places the caret.
+fn type_template(template: &str, erase: usize, suffix: Option<char>, clipboard: &Clipboard) {
+    let e = expand(template, &chrono::Local::now(), &**clipboard);
+    let mut text = e.text;
+    let mut left = e.cursor_back.unwrap_or(0);
+    if let Some(c) = suffix {
+        text.push(c);
+        if e.cursor_back.is_some() {
+            left += 1;
+        }
+    }
+    platform::send(erase, &text, left);
 }
 
 fn is_excluded(settings: &Settings) -> bool {
