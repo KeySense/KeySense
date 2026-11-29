@@ -39,7 +39,7 @@
 
 <svelte:window {onkeydown} />
 
-<button class="fixed inset-x-0 bottom-0 top-12 z-10 cursor-default bg-black/50 backdrop-blur-[1px]" aria-label="Close editor" onclick={onclose}></button>
+<button class="fixed inset-x-0 bottom-0 top-12 z-10 cursor-default bg-scrim backdrop-blur-[1px]" aria-label="Close editor" onclick={onclose}></button>
 
 <aside class="fixed bottom-0 right-0 top-12 z-20 flex w-[460px] max-w-full flex-col border-l border-line bg-surface shadow-2xl shadow-black/60">
   <div class="flex h-14 shrink-0 items-center justify-between border-b border-line px-6">

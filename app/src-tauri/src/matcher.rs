@@ -128,6 +128,7 @@ mod tests {
             trigger: trigger.into(),
             replace: replace.into(),
             word,
+            ..Default::default()
         }
     }
 

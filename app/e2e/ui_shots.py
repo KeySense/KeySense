@@ -12,7 +12,7 @@ import json
 import sys
 from pathlib import Path
 
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Browser, Page, sync_playwright
 
 STATE = {
     "packs": [
@@ -24,7 +24,11 @@ STATE = {
             "snippets": [
                 {"trigger": "gg", "replace": "good game"},
                 {"trigger": "btw", "replace": "by the way", "word": True},
-                {"trigger": ";sig", "replace": "Best regards,\n{cursor}"},
+                {
+                    "trigger": ";sig",
+                    "replace": "Best regards,\n{cursor}",
+                    "only_in": ["OUTLOOK.EXE"],
+                },
                 {"trigger": ";now", "replace": "{date:%d/%m/%Y} {time}"},
             ],
             "hotkeys": [
@@ -107,54 +111,65 @@ def shot(page: Page, out: Path, name: str) -> None:
     page.screenshot(path=out / f"{name}.png")
 
 
-def main(out: Path) -> None:
-    """Visit every page, open each editor, and screenshot along the way."""
-    out.mkdir(parents=True, exist_ok=True)
+def main(root: Path) -> None:
+    """Run the walkthrough once per color scheme (the app follows the system by default)."""
     errors: list[str] = []
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome")
-        page = browser.new_page(viewport={"width": 1100, "height": 720})
-        page.on("pageerror", lambda e: errors.append(str(e)))
-        page.add_init_script(MOCK)
-
-        page.goto("http://localhost:1420/")
-        page.get_by_text("good game").wait_for()
-        shot(page, out, "1-snippets")
-        page.get_by_text("Best regards").click()
-        shot(page, out, "2-snippet-editor")
-        page.keyboard.press("Escape")
-        page.get_by_role("button", name="New snippet").click()
-        page.get_by_placeholder(";sig").fill("gg")
-        shot(page, out, "3-snippet-duplicate")
-        page.keyboard.press("Escape")
-
-        page.get_by_role("link", name="Hotkeys").click()
-        page.get_by_text("liam@example.com").wait_for()
-        shot(page, out, "4-hotkeys")
-        page.get_by_text("liam@example.com").click()
-        page.get_by_role("button", name="Ctrl Alt E", exact=True).click()
-        page.keyboard.press("Control+Shift+KeyK")
-        shot(page, out, "5-hotkey-recorded")
-        page.keyboard.press("Escape")
-        page.get_by_text("google.com/search").click()
-        shot(page, out, "5b-hotkey-open")
-        page.get_by_role("button", name="Run command").click()
-        page.get_by_role("checkbox").check()
-        shot(page, out, "5c-hotkey-run")
-        page.keyboard.press("Escape")
-
-        page.get_by_role("link", name="Packs").click()
-        page.get_by_text("Templates").wait_for()
-        shot(page, out, "6-packs")
-
-        page.get_by_role("link", name="Settings").click()
-        page.get_by_text("Running now").wait_for()
-        shot(page, out, "7-settings")
+        for scheme in ("dark", "light"):
+            walk(browser, root / scheme, scheme, errors)
         browser.close()
 
     if errors:
         sys.exit("page errors:\n" + "\n".join(errors))
-    print(f"ok, screenshots in {out}")
+    print(f"ok, screenshots in {root}")
+
+
+def walk(browser: Browser, out: Path, scheme: str, errors: list[str]) -> None:
+    """Visit every page, open each editor, and screenshot along the way."""
+    out.mkdir(parents=True, exist_ok=True)
+    page = browser.new_page(
+        viewport={"width": 1100, "height": 720}, color_scheme=scheme
+    )
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.add_init_script(MOCK)
+
+    page.goto("http://localhost:1420/")
+    page.get_by_text("good game").wait_for()
+    shot(page, out, "1-snippets")
+    page.get_by_text("Best regards").click()
+    shot(page, out, "2-snippet-editor")
+    page.get_by_text("OUTLOOK.EXE").last.scroll_into_view_if_needed()
+    shot(page, out, "2b-snippet-only-in")
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="New snippet").click()
+    page.get_by_placeholder(";sig").fill("gg")
+    shot(page, out, "3-snippet-duplicate")
+    page.keyboard.press("Escape")
+
+    page.get_by_role("link", name="Hotkeys").click()
+    page.get_by_text("liam@example.com").wait_for()
+    shot(page, out, "4-hotkeys")
+    page.get_by_text("liam@example.com").click()
+    page.get_by_role("button", name="Ctrl Alt E", exact=True).click()
+    page.keyboard.press("Control+Shift+KeyK")
+    shot(page, out, "5-hotkey-recorded")
+    page.keyboard.press("Escape")
+    page.get_by_text("google.com/search").click()
+    shot(page, out, "5b-hotkey-open")
+    page.get_by_role("button", name="Run command").click()
+    page.get_by_role("checkbox").check()
+    shot(page, out, "5c-hotkey-run")
+    page.keyboard.press("Escape")
+
+    page.get_by_role("link", name="Packs").click()
+    page.get_by_text("Templates").wait_for()
+    shot(page, out, "6-packs")
+
+    page.get_by_role("link", name="Settings").click()
+    page.get_by_text("Running now").wait_for()
+    shot(page, out, "7-settings")
+    page.close()
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@
   --color-red: #ed1c24;
   --color-ok: #3fb950;
   --color-warn: #e3b341;
+  --color-scrim: rgb(0 0 0 / 0.5);
 
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
@@ -26,7 +27,26 @@ body {
   color: var(--color-text);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+:root {
   color-scheme: dark;
+}
+
+/* Light mode swaps the palette; components only use the tokens above. */
+:root[data-theme="light"] {
+  --color-bg: #f3f4f6;
+  --color-surface: #ffffff;
+  --color-surface-2: #eceef1;
+  --color-line: #dcdfe4;
+  --color-text: #17181b;
+  --color-muted: #60646c;
+  --color-blue-soft: #0367a6;
+  --color-red: #d1121a;
+  --color-ok: #1f883d;
+  --color-warn: #9a6700;
+  --color-scrim: rgb(23 24 27 / 0.25);
+  color-scheme: light;
 }
 
 ::selection {
@@ -44,7 +64,7 @@ body {
   background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background-color: #3a3d44;
+  background-color: var(--color-muted);
 }
 
 /* In the base layer so utilities like outline-none on inputs win. */

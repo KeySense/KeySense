@@ -6,7 +6,7 @@
   import KeyRecorder from "$lib/KeyRecorder.svelte";
   import ReplaceField from "$lib/ReplaceField.svelte";
   import PackSelect from "$lib/PackSelect.svelte";
-  import AppPicker from "$lib/AppPicker.svelte";
+  import OnlyInApps from "$lib/OnlyInApps.svelte";
 
   let { packFile, index, onclose }: { packFile: string | null; index: number | null; onclose: () => void } = $props();
 
@@ -109,15 +109,7 @@
     </div>
   {/if}
 
-  <div>
-    <label class="flex items-center justify-between gap-4">
-      <span class="text-xs font-semibold uppercase tracking-wider text-muted">Only in specific apps</span>
-      <input type="checkbox" bind:checked={limited} class="size-4 accent-[#0372b9]" />
-    </label>
-    {#if limited}
-      <div class="mt-3"><AppPicker bind:value={onlyIn} empty="Pick at least one app, or it works everywhere." /></div>
-    {/if}
-  </div>
+  <OnlyInApps bind:limited bind:value={onlyIn} what="hotkey" />
 
   <PackSelect bind:value={targetFile} />
 </Drawer>

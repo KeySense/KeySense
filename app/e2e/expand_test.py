@@ -44,6 +44,12 @@ snippets:
     word: true
   - trigger: ;zsig
     replace: "Best regards,\\n"
+  - trigger: kq
+    replace: only here
+    only_in: [python.exe]
+  - trigger: kj
+    replace: never
+    only_in: [nope.exe]
 hotkeys:
   - keys: ctrl+alt+shift+F9
     replace: hotkey works
@@ -103,6 +109,8 @@ CASES = [
     ("wq.", "by the way."),  # ...and keeps it
     ("wqn ", "wqn "),
     ("x;zsig ", "xBest regards,\n "),  # symbol triggers fire anywhere
+    ("kq", "only here"),  # only_in matches this test's own python.exe...
+    ("kj ", "kj "),  # ...and a snippet limited to another app stays silent
     (HOTKEY_CHORD, "hotkey works"),  # global hotkey, typed after the keys are released
     (
         SELECTION_CASE,

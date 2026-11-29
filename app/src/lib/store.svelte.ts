@@ -3,7 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export type Snippet = { trigger: string; replace: string; word?: boolean };
+export type Snippet = { trigger: string; replace: string; word?: boolean; only_in?: string[] };
 export type Hotkey = { keys: string; replace?: string; open?: string; run?: string; only_in?: string[] };
 export type ActionKind = "replace" | "open" | "run";
 export const actionOf = (h: Hotkey): ActionKind => (h.run != null ? "run" : h.open != null ? "open" : "replace");
