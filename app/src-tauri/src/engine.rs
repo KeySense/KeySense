@@ -1,6 +1,6 @@
 //! Engine thread: hook events -> matcher -> expand -> inject, plus hotkey actions.
 
-use crate::config::{active_in, open_allowed, Action, Settings, Snippet};
+use crate::config::{active_in, is_web_link, open_allowed, Action, Settings, Snippet};
 use crate::expand::{expand, Ctx, Out};
 use crate::matcher::{KeyEvent, Matcher};
 use crate::platform;
@@ -89,8 +89,20 @@ pub fn spawn(paused: Arc<AtomicBool>, io: Io) -> Sender<Msg> {
                             platform::send(0, &e.out, e.cursor_back.unwrap_or(0));
                             Ok(())
                         }
-                        Action::Open(t) => {
-                            let target = expand(&t, &ctx(&io, &platform::copy_selection)).text();
+                        Action::Open {
+                            target,
+                            follow_links,
+                        } => {
+                            let target = if follow_links {
+                                // Copy once: the selection decides the target and may fill it.
+                                let sel = platform::copy_selection();
+                                match sel.as_deref().map(str::trim).filter(|s| is_web_link(s)) {
+                                    Some(link) => link.to_string(),
+                                    None => expand(&target, &ctx(&io, &|| sel.clone())).text(),
+                                }
+                            } else {
+                                expand(&target, &ctx(&io, &platform::copy_selection)).text()
+                            };
                             open_allowed(&target).and_then(|()| platform::open(target.trim()))
                         }
                         Action::Run(cmd) => {

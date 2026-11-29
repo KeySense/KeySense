@@ -121,6 +121,7 @@ hotkeys:
 | `replace` | one of these | Text to type at the caret. Typing over a selection replaces it. |
 | `open` | one of these | A web or `mailto:` link, or a document on your PC, opened with its default app. Variables work, so `{selection:url}` builds a search link. |
 | `run` | one of these | A command line, run by `cmd` in the KeySense config folder. |
+| `follow_links` | no | With `open`: if the highlighted text is itself a web link, open that link instead. Turns a search hotkey into "search it, or go there if it's already a URL". |
 | `only_in` | no | Executable names where the hotkey is active, e.g. `[Code.exe]`. Everywhere else the keys behave normally. |
 
 Hotkeys work in any app.

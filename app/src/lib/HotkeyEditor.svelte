@@ -23,6 +23,8 @@
   let replace = $state(original?.replace ?? "");
   let open = $state(original?.open ?? "https://www.google.com/search?q={selection:url}");
   let run = $state(original?.run ?? "");
+  // On for new hotkeys: the default target is a search, where a selected link should just open.
+  let followLinks = $state(original ? !!original.follow_links : true);
   let onlyIn = $state<string[]>(original?.only_in ?? []);
   let limited = $state(!!original?.only_in?.length);
   let targetFile = $state(initialFile);
@@ -41,6 +43,7 @@
     const h: Hotkey = { keys };
     if (kind === "replace") h.replace = replace;
     if (kind === "open") h.open = open.trim();
+    if (kind === "open" && followLinks) h.follow_links = true;
     if (kind === "run") h.run = run.trim();
     if (limited && onlyIn.length) h.only_in = onlyIn;
     return h;
@@ -93,6 +96,10 @@
     <p class="-mt-3 text-xs leading-relaxed text-muted">
       Web links, mailto: links or a document on your PC. Programs can't be opened here; use Run command.
     </p>
+    <label class="flex items-center justify-between gap-4">
+      <span class="text-sm">If the highlighted text is a link, open it directly</span>
+      <input type="checkbox" bind:checked={followLinks} class="size-4 shrink-0 accent-blue" />
+    </label>
   {:else}
     <label class="block">
       <span class="mb-2 block text-xs font-semibold uppercase tracking-wider text-muted">Command</span>

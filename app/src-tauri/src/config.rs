@@ -37,6 +37,9 @@ pub struct Hotkey {
     pub open: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
+    /// With `open`: when the selection is itself a web link, open it instead of the template.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_links: bool,
     /// Executable names where this hotkey is active; empty = everywhere.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub only_in: Vec<String>,
@@ -47,13 +50,20 @@ pub enum Action {
     /// Template to type at the caret.
     Replace(String),
     /// Template that expands to a URL or path to open with its default app.
-    Open(String),
+    Open { target: String, follow_links: bool },
     /// Command line run by the shell; the selection goes to stdin, stdout is typed back.
     Run(String),
 }
 
 /// `open:` must not become a back door for running programs: ShellExecute on an `.exe`
 /// or a network share would execute it without the approval `run:` requires.
+/// A whole selection that is one web address, like `https://example.com/a?b`.
+pub fn is_web_link(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    (lower.starts_with("https://") || lower.starts_with("http://"))
+        && !text.chars().any(char::is_whitespace)
+}
+
 pub fn open_allowed(target: &str) -> Result<(), String> {
     let t = target.trim();
     let lower = t.to_lowercase();
@@ -96,7 +106,7 @@ impl Hotkey {
     /// (no variables) must be openable. Templated targets are checked when they fire.
     pub fn check(&self) -> Result<Action, String> {
         let action = self.action()?;
-        if let Action::Open(t) = &action {
+        if let Action::Open { target: t, .. } = &action {
             if !t.contains('{') {
                 open_allowed(t)?;
             }
@@ -107,7 +117,10 @@ impl Hotkey {
     pub fn action(&self) -> Result<Action, String> {
         match (&self.open, &self.run) {
             (None, None) => Ok(Action::Replace(self.replace.clone())),
-            (Some(o), None) if self.replace.is_empty() => Ok(Action::Open(o.clone())),
+            (Some(o), None) if self.replace.is_empty() => Ok(Action::Open {
+                target: o.clone(),
+                follow_links: self.follow_links,
+            }),
             (None, Some(r)) if self.replace.is_empty() => Ok(Action::Run(r.clone())),
             _ => Err(format!(
                 "hotkey `{}` sets more than one of replace, open and run",
@@ -641,13 +654,28 @@ mod tests {
     }
 
     #[test]
+    fn web_links_are_whole_http_addresses() {
+        assert!(is_web_link("https://github.com/x?y=1"));
+        assert!(is_web_link("HTTP://example.com"));
+        assert!(!is_web_link("https://a.com and more words"));
+        assert!(!is_web_link("rust traits"));
+        assert!(!is_web_link("file:///C:/x"));
+    }
+
+    #[test]
     fn hotkey_needs_exactly_one_action() {
         let mut h = Hotkey {
             keys: "ctrl+alt+g".into(),
             open: Some("https://x".into()),
             ..Default::default()
         };
-        assert_eq!(h.action(), Ok(Action::Open("https://x".into())));
+        let open = |follow_links| Action::Open {
+            target: "https://x".into(),
+            follow_links,
+        };
+        assert_eq!(h.action(), Ok(open(false)));
+        h.follow_links = true;
+        assert_eq!(h.action(), Ok(open(true)));
         h.replace = "also text".into();
         assert!(h.action().is_err());
         h.open = None;
