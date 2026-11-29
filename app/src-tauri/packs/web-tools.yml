@@ -1,0 +1,11 @@
+name: Web & text tools
+description: Highlight text anywhere, then search it, translate it or change its case. Uses keys that are free on US and ABNT2 layouts.
+hotkeys:
+  - keys: ctrl+alt+g
+    open: "https://www.google.com/search?q={selection:trim|url}"
+  - keys: ctrl+alt+h
+    open: "https://translate.google.com/?sl=auto&tl=en&op=translate&text={selection:trim|url}"
+  - keys: ctrl+alt+k
+    replace: "{selection:upper}"
+  - keys: ctrl+alt+j
+    replace: "{selection:lower}"

@@ -1,6 +1,8 @@
 //! Windows keyboard I/O: low-level hook in, SendInput out. All Win32 calls live here.
 
 use crate::engine::Msg;
+use crate::expand::Out;
+use crate::keys::Combo;
 use crate::matcher::KeyEvent;
 use std::cell::RefCell;
 use std::sync::mpsc::Sender;
@@ -14,7 +16,8 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, SetWindowsHookExW,
-    HC_ACTION, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
+    HC_ACTION, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_MBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
 };
 
 /// Tag on every event we inject, so the hook skips our own output (v1's feedback loop)
@@ -44,9 +47,32 @@ pub fn start_hook(tx: Sender<Msg>) {
             eprintln!("keysense: failed to install keyboard hook: {e}");
             return;
         }
+        // Without it, clicking into another spot of the same window goes unnoticed and the
+        // matcher keeps judging word boundaries from text that is no longer next to the caret.
+        if let Err(e) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0) {
+            eprintln!("keysense: failed to install mouse hook: {e}");
+        }
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
     });
+}
+
+/// A click almost always moves the caret: forget what was typed, like the arrow keys do.
+/// Runs for every mouse move too, so it only compares one number before passing on.
+unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let msg = wparam.0 as u32;
+    if code == HC_ACTION as i32
+        && matches!(
+            msg,
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN
+        )
+    {
+        STATE.with_borrow_mut(|st| st.dead = None);
+        if let Some(tx) = TX.get() {
+            let _ = tx.send(Msg::Key(KeyEvent::Reset));
+        }
+    }
+    CallNextHookEx(None, code, wparam, lparam)
 }
 
 unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -202,21 +228,29 @@ fn tap(v: &mut Vec<INPUT>, vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) {
 }
 
 /// Erases `erase` chars, types `text` layout-independently, then moves the caret `left` chars back.
-pub fn send(erase: usize, text: &str, left: usize) {
+/// Erases `erase` chars, types text and presses keys in order, then moves the caret `left` back.
+pub fn send(erase: usize, outs: &[Out], left: usize) {
     let mut v = Vec::new();
     for _ in 0..erase {
         tap(&mut v, VK_BACK, KEYBD_EVENT_FLAGS(0));
     }
     let mut units = [0u16; 2];
-    for ch in text.chars() {
-        match ch {
-            '\n' => tap(&mut v, VK_RETURN, KEYBD_EVENT_FLAGS(0)),
-            '\t' => tap(&mut v, VK_TAB, KEYBD_EVENT_FLAGS(0)),
-            '\r' => {}
-            c => {
-                for &u in c.encode_utf16(&mut units).iter() {
-                    v.push(key(VIRTUAL_KEY(0), u, KEYEVENTF_UNICODE));
-                    v.push(key(VIRTUAL_KEY(0), u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+    for o in outs {
+        match o {
+            Out::Key(combo) => push_combo(&mut v, combo),
+            Out::Text(text) => {
+                for ch in text.chars() {
+                    match ch {
+                        '\n' => tap(&mut v, VK_RETURN, KEYBD_EVENT_FLAGS(0)),
+                        '\t' => tap(&mut v, VK_TAB, KEYBD_EVENT_FLAGS(0)),
+                        '\r' => {}
+                        c => {
+                            for &u in c.encode_utf16(&mut units).iter() {
+                                v.push(key(VIRTUAL_KEY(0), u, KEYEVENTF_UNICODE));
+                                v.push(key(VIRTUAL_KEY(0), u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -225,6 +259,209 @@ pub fn send(erase: usize, text: &str, left: usize) {
         tap(&mut v, VK_LEFT, KEYEVENTF_EXTENDEDKEY);
     }
     unsafe { SendInput(&v, std::mem::size_of::<INPUT>() as i32) };
+}
+
+fn push_combo(v: &mut Vec<INPUT>, c: &Combo) {
+    let flags = if c.extended {
+        KEYEVENTF_EXTENDEDKEY
+    } else {
+        KEYBD_EVENT_FLAGS(0)
+    };
+    for &m in &c.mods {
+        v.push(key(VIRTUAL_KEY(m), 0, KEYBD_EVENT_FLAGS(0)));
+    }
+    tap(v, VIRTUAL_KEY(c.vk), flags);
+    for &m in c.mods.iter().rev() {
+        v.push(key(VIRTUAL_KEY(m), 0, KEYEVENTF_KEYUP));
+    }
+}
+
+const CF_UNICODETEXT: u32 = 13;
+
+/// Clipboard formats backed by GDI/metafile handles instead of global memory; Windows
+/// re-synthesizes them from the memory formats we do keep (e.g. CF_BITMAP from CF_DIB).
+const HANDLE_FORMATS: [u32; 8] = [2, 3, 9, 14, 0x80, 0x82, 0x83, 0x8E];
+
+fn open_clipboard() -> bool {
+    use windows::Win32::System::DataExchange::OpenClipboard;
+    // Another app may hold the clipboard for a moment.
+    (0..20).any(|_| {
+        let ok = unsafe { OpenClipboard(None) }.is_ok();
+        if !ok {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        ok
+    })
+}
+
+/// Snapshot of every memory-backed clipboard format, so we can put it back untouched.
+fn save_clipboard() -> Option<Vec<(u32, Vec<u8>)>> {
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EnumClipboardFormats, GetClipboardData,
+    };
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+    if !open_clipboard() {
+        return None;
+    }
+    let mut saved = Vec::new();
+    let mut fmt = 0;
+    unsafe {
+        loop {
+            fmt = EnumClipboardFormats(fmt);
+            if fmt == 0 {
+                break;
+            }
+            if HANDLE_FORMATS.contains(&fmt) {
+                continue;
+            }
+            let Ok(h) = GetClipboardData(fmt) else {
+                continue;
+            };
+            let g = HGLOBAL(h.0);
+            let p = GlobalLock(g) as *const u8;
+            if p.is_null() {
+                continue;
+            }
+            saved.push((fmt, std::slice::from_raw_parts(p, GlobalSize(g)).to_vec()));
+            let _ = GlobalUnlock(g);
+        }
+        let _ = CloseClipboard();
+    }
+    Some(saved)
+}
+
+fn restore_clipboard(saved: &[(u32, Vec<u8>)]) {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, SetClipboardData};
+    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+    if !open_clipboard() {
+        return;
+    }
+    unsafe {
+        let _ = EmptyClipboard();
+        for (fmt, bytes) in saved {
+            let Ok(g) = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) else {
+                continue;
+            };
+            let p = GlobalLock(g) as *mut u8;
+            if p.is_null() {
+                continue;
+            }
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
+            let _ = GlobalUnlock(g);
+            // On success the clipboard owns the memory.
+            let _ = SetClipboardData(*fmt, Some(HANDLE(g.0)));
+        }
+        let _ = CloseClipboard();
+    }
+}
+
+fn clipboard_text() -> Option<String> {
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData};
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+    if !open_clipboard() {
+        return None;
+    }
+    let text = unsafe {
+        let text = GetClipboardData(CF_UNICODETEXT).ok().and_then(|h| {
+            let g = HGLOBAL(h.0);
+            let p = GlobalLock(g) as *const u16;
+            if p.is_null() {
+                return None;
+            }
+            let units = std::slice::from_raw_parts(p, GlobalSize(g) / 2);
+            let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
+            let s = String::from_utf16_lossy(&units[..end]);
+            let _ = GlobalUnlock(g);
+            Some(s)
+        });
+        let _ = CloseClipboard();
+        text
+    };
+    text
+}
+
+/// Text selected in the foreground app, via a Ctrl+C round-trip that leaves the user's
+/// clipboard (text, images, files...) as it was. None when nothing is selected.
+pub fn copy_selection() -> Option<String> {
+    use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
+    let saved = save_clipboard()?;
+    let before = unsafe { GetClipboardSequenceNumber() };
+    let mut v = Vec::new();
+    push_combo(
+        &mut v,
+        &Combo {
+            mods: vec![crate::keys::VK_CONTROL],
+            vk: b'C' as u16,
+            extended: false,
+        },
+    );
+    unsafe { SendInput(&v, std::mem::size_of::<INPUT>() as i32) };
+    // Apps copy asynchronously; the sequence number moves once they have. If it never
+    // moves, nothing was selected and the clipboard is untouched.
+    let start = std::time::Instant::now();
+    while unsafe { GetClipboardSequenceNumber() } == before {
+        if start.elapsed() > std::time::Duration::from_millis(400) {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(20)); // let multi-format copies finish
+    let text = clipboard_text();
+    restore_clipboard(&saved);
+    text.filter(|t| !t.is_empty())
+}
+
+/// The character Ctrl+Alt(+Shift)+`vk` types on the user's keyboard layout, if any.
+/// On layouts with AltGr (ABNT2, US-International...) Ctrl+Alt+Q can be `/`, so binding
+/// it as a hotkey would stop the user typing that character.
+pub fn altgr_char(vk: u16, shift: bool) -> Option<char> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyW, MAPVK_VK_TO_VSC};
+    let mut state = [0u8; 256];
+    for k in [VK_CONTROL, VK_LCONTROL, VK_MENU, VK_RMENU] {
+        state[k.0 as usize] = 0x80;
+    }
+    if shift {
+        state[VK_SHIFT.0 as usize] = 0x80;
+    }
+    // Check every installed layout: people switch (e.g. US and ABNT2) and a hotkey is global.
+    let mut layouts = [HKL::default(); 32];
+    let count = unsafe { GetKeyboardLayoutList(Some(&mut layouts)) }.max(0) as usize;
+    let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) };
+    layouts[..count].iter().find_map(|&hkl| {
+        let mut buf = [0u16; 8];
+        let n = unsafe { ToUnicodeEx(vk as u32, scan, &state, &mut buf, 0x4, Some(hkl)) };
+        let c = (n != 0).then(|| char::from_u32(buf[0] as u32)).flatten()?;
+        (!c.is_control()).then_some(c)
+    })
+}
+
+/// Opens a URL or document with its default app (browser, editor...).
+pub fn open(target: &str) -> Result<(), String> {
+    use windows::core::{w, HSTRING};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let r = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(target),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    // ShellExecute reports success as a value greater than 32.
+    if r.0 as isize > 32 {
+        Ok(())
+    } else {
+        Err(format!(
+            "could not open `{target}` (error {})",
+            r.0 as isize
+        ))
+    }
 }
 
 /// Hotkeys fire while Ctrl/Alt/Shift/Win are still held; typing then would send shortcuts
@@ -320,5 +557,30 @@ mod tests {
         assert_eq!(compose_dead('\'', vec!['c']), vec!['ç']);
         assert_eq!(compose_dead('´', vec![' ']), vec!['´']);
         assert_eq!(compose_dead('´', vec!['x']), vec!['´', 'x']);
+    }
+}
+
+#[cfg(test)]
+mod altgr_tests {
+    use super::altgr_char;
+
+    /// G has no AltGr character on US, US-International, ABNT2 or LA layouts.
+    #[test]
+    fn ctrl_alt_g_types_nothing() {
+        assert_eq!(altgr_char(b'G' as u16, false), None);
+    }
+}
+
+#[cfg(test)]
+mod altgr_probe {
+    /// Run with `cargo test altgr_probe -- --ignored --nocapture` to see this machine's AltGr map.
+    #[test]
+    #[ignore]
+    fn print_altgr_map() {
+        for k in b'A'..=b'Z' {
+            if let Some(c) = super::altgr_char(k as u16, false) {
+                println!("ctrl+alt+{} -> {c}", (k as char).to_ascii_lowercase());
+            }
+        }
     }
 }

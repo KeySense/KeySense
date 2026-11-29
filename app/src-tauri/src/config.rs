@@ -1,8 +1,9 @@
 //! YAML config: `<dir>/config.yml` (settings) and `<dir>/packs/*.yml` (snippets).
 //! The files are the single source of truth; one broken pack never blocks the others.
 
+use crate::expand::unknown_keys;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -17,11 +18,95 @@ pub struct Snippet {
     pub word: bool,
 }
 
-/// A global shortcut (e.g. `ctrl+alt+k`) that types `replace` wherever you are.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+/// A global shortcut (e.g. `ctrl+alt+k`) with exactly one action: type `replace`,
+/// `open` a URL/file, or `run` a command.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 pub struct Hotkey {
     pub keys: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub replace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// Executable names where this hotkey is active; empty = everywhere.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only_in: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    /// Template to type at the caret.
+    Replace(String),
+    /// Template that expands to a URL or path to open with its default app.
+    Open(String),
+    /// Command line run by the shell; the selection goes to stdin, stdout is typed back.
+    Run(String),
+}
+
+/// `open:` must not become a back door for running programs: ShellExecute on an `.exe`
+/// or a network share would execute it without the approval `run:` requires.
+pub fn open_allowed(target: &str) -> Result<(), String> {
+    let t = target.trim();
+    let lower = t.to_lowercase();
+    if ["http://", "https://", "mailto:"]
+        .iter()
+        .any(|s| lower.starts_with(s))
+    {
+        return Ok(());
+    }
+    // Any other URL scheme (ms-settings:, search-ms:, file://...) can launch handlers.
+    // A one-letter "scheme" is a drive letter like C:.
+    let scheme = lower.split_once(':').map(|(s, _)| s).filter(|s| {
+        s.len() > 1
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    });
+    if scheme.is_some() || lower.starts_with("\\\\") || lower.starts_with("//") {
+        return Err(format!(
+            "`{t}`: open only allows http(s) and mailto links or local files"
+        ));
+    }
+    const RUNNABLE: [&str; 16] = [
+        "exe", "bat", "cmd", "com", "ps1", "vbs", "vbe", "js", "jse", "wsf", "msi", "lnk", "scr",
+        "pif", "hta", "cpl",
+    ];
+    let ext = Path::new(&lower)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("");
+    if RUNNABLE.contains(&ext) {
+        return Err(format!(
+            "`{t}` is a program; use `run:` so it needs your approval"
+        ));
+    }
+    Ok(())
+}
+
+impl Hotkey {
+    /// `action()` plus checks that need no runtime input: a fixed `open:` target
+    /// (no variables) must be openable. Templated targets are checked when they fire.
+    pub fn check(&self) -> Result<Action, String> {
+        let action = self.action()?;
+        if let Action::Open(t) = &action {
+            if !t.contains('{') {
+                open_allowed(t)?;
+            }
+        }
+        Ok(action)
+    }
+
+    pub fn action(&self) -> Result<Action, String> {
+        match (&self.open, &self.run) {
+            (None, None) => Ok(Action::Replace(self.replace.clone())),
+            (Some(o), None) if self.replace.is_empty() => Ok(Action::Open(o.clone())),
+            (None, Some(r)) if self.replace.is_empty() => Ok(Action::Run(r.clone())),
+            _ => Err(format!(
+                "hotkey `{}` sets more than one of replace, open and run",
+                self.keys
+            )),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -46,6 +131,53 @@ pub struct Settings {
     /// Global shortcut that toggles pause, e.g. `ctrl+alt+p`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pause_hotkey: Option<String>,
+    /// Pack file -> `run:` commands the user approved. Commands not listed here never run,
+    /// so an imported pack can't execute anything until someone reads and approves it.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub approved_commands: BTreeMap<String, Vec<String>>,
+}
+
+impl Settings {
+    pub fn is_approved(&self, file: &str, command: &str) -> bool {
+        self.approved_commands
+            .get(file)
+            .is_some_and(|cmds| cmds.iter().any(|c| c == command))
+    }
+}
+
+/// After the user saves `new` from the app, records which of its commands are approved:
+/// ones already approved, plus ones the user typed in this save. Commands that were sitting
+/// unapproved in the file before (e.g. from an import) stay unapproved, so editing an
+/// unrelated snippet never silently approves them.
+pub fn approve_authored(settings: &mut Settings, file: &str, prev: Option<&Pack>, new: &Pack) {
+    let waiting = prev
+        .map(|p| pending_commands(settings, file, p))
+        .unwrap_or_default();
+    let mut approved: Vec<String> = new
+        .hotkeys
+        .iter()
+        .filter_map(|h| h.run.clone())
+        .filter(|c| settings.is_approved(file, c) || !waiting.contains(c))
+        .collect();
+    approved.sort();
+    approved.dedup();
+    if approved.is_empty() {
+        settings.approved_commands.remove(file);
+    } else {
+        settings.approved_commands.insert(file.into(), approved);
+    }
+}
+
+/// `run:` commands in a pack that are not approved yet.
+pub fn pending_commands(settings: &Settings, file: &str, pack: &Pack) -> Vec<String> {
+    let mut cmds: Vec<String> = pack
+        .hotkeys
+        .iter()
+        .filter_map(|h| h.run.clone())
+        .filter(|c| !settings.is_approved(file, c))
+        .collect();
+    cmds.dedup();
+    cmds
 }
 
 /// Bundled packs offered in the Packs gallery: (id, YAML).
@@ -53,6 +185,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     ("gaming", include_str!("../packs/gaming.yml")),
     ("email-pt-br", include_str!("../packs/email-pt-br.yml")),
     ("email-es", include_str!("../packs/email-es.yml")),
+    ("web-tools", include_str!("../packs/web-tools.yml")),
     ("examples", EXAMPLES_PACK),
 ];
 
@@ -88,9 +221,19 @@ impl Loaded {
             .collect()
     }
 
-    pub fn hotkeys(&self) -> Vec<Hotkey> {
-        self.enabled()
-            .flat_map(|p| p.hotkeys.iter().cloned())
+    /// Hotkeys of enabled packs that are valid and allowed to act (unapproved `run:` is dropped).
+    pub fn hotkeys(&self) -> Vec<(Hotkey, Action)> {
+        self.packs
+            .iter()
+            .filter(|(path, _)| !self.settings.disabled_packs.contains(&file_name(path)))
+            .flat_map(|(path, p)| {
+                let file = file_name(path);
+                p.hotkeys.iter().filter_map(move |h| match h.check() {
+                    Ok(Action::Run(cmd)) if !self.settings.is_approved(&file, &cmd) => None,
+                    Ok(a) => Some((h.clone(), a)),
+                    Err(_) => None,
+                })
+            })
             .collect()
     }
 }
@@ -143,6 +286,26 @@ pub fn load(dir: &Path) -> Loaded {
         if out.settings.disabled_packs.contains(&file) {
             out.packs.push((path, pack));
             continue; // switched-off packs can't conflict with anything
+        }
+        for h in &pack.hotkeys {
+            if let Err(e) = h.check() {
+                out.errors.push(format!("{file}: {e}"));
+            }
+            let templates = [Some(&h.replace), h.open.as_ref()];
+            for bad in templates
+                .into_iter()
+                .flatten()
+                .flat_map(|t| unknown_keys(t))
+            {
+                out.errors.push(format!("{file}: {bad}"));
+            }
+        }
+        let pending = pending_commands(&out.settings, &file, &pack);
+        if !pending.is_empty() {
+            out.errors.push(format!(
+                "{file}: {} command(s) waiting for your approval on the Packs page",
+                pending.len()
+            ));
         }
         for s in &pack.snippets {
             if s.trigger.is_empty() {
@@ -382,6 +545,7 @@ mod tests {
             hotkeys: vec![Hotkey {
                 keys: "ctrl+alt+k".into(),
                 replace: "{clipboard}".into(),
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -442,6 +606,95 @@ mod tests {
         let text = fs::read_to_string(pack_path(&d, &file).unwrap()).unwrap();
         assert!(text.starts_with("# mine"));
         fs::remove_dir_all(&d).ok();
+    }
+
+    fn run_pack(cmds: &[&str]) -> Pack {
+        Pack {
+            name: "P".into(),
+            hotkeys: cmds
+                .iter()
+                .map(|c| Hotkey {
+                    keys: "ctrl+alt+r".into(),
+                    run: Some((*c).into()),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn hotkey_needs_exactly_one_action() {
+        let mut h = Hotkey {
+            keys: "ctrl+alt+g".into(),
+            open: Some("https://x".into()),
+            ..Default::default()
+        };
+        assert_eq!(h.action(), Ok(Action::Open("https://x".into())));
+        h.replace = "also text".into();
+        assert!(h.action().is_err());
+        h.open = None;
+        assert_eq!(h.action(), Ok(Action::Replace("also text".into())));
+        let exe = Hotkey {
+            keys: "ctrl+alt+n".into(),
+            open: Some(r"C:\Windows\notepad.exe".into()),
+            ..Default::default()
+        };
+        assert!(
+            exe.check().is_err(),
+            "fixed program targets are refused up front"
+        );
+    }
+
+    #[test]
+    fn open_refuses_programs_and_remote_paths() {
+        assert!(open_allowed("https://www.google.com/search?q=x").is_ok());
+        assert!(open_allowed("mailto:a@b.c").is_ok());
+        assert!(open_allowed("C:\\Users\\me\\notes.txt").is_ok());
+        assert!(open_allowed("C:\\Users\\me\\Documents").is_ok());
+        for bad in [
+            "C:\\Windows\\System32\\calc.exe",
+            "D:\\x\\run.BAT",
+            "\\\\evil-share\\payload.txt",
+            "file:///C:/x.txt",
+            "ms-settings:privacy",
+        ] {
+            assert!(open_allowed(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn imported_commands_wait_for_approval() {
+        let d = temp_dir("approve");
+        load(&d);
+        fs::write(
+            d.join("packs/evil.yml"),
+            "name: Evil\nhotkeys:\n  - keys: ctrl+alt+x\n    run: del important.txt\n",
+        )
+        .unwrap();
+        let l = load(&d);
+        assert!(l.hotkeys().is_empty(), "unapproved run must not be active");
+        assert!(l
+            .errors
+            .iter()
+            .any(|e| e.contains("waiting for your approval")));
+    }
+
+    #[test]
+    fn saving_from_the_app_approves_only_what_the_user_typed() {
+        let mut s = Settings::default();
+        let imported = run_pack(&["evil"]);
+        // User adds their own command while editing the imported pack.
+        let edited = run_pack(&["evil", "mine"]);
+        approve_authored(&mut s, "p.yml", Some(&imported), &edited);
+        assert!(s.is_approved("p.yml", "mine"));
+        assert!(!s.is_approved("p.yml", "evil"));
+        // A brand-new pack written in the app is fully trusted.
+        approve_authored(&mut s, "new.yml", None, &run_pack(&["a"]));
+        assert!(s.is_approved("new.yml", "a"));
+        // Removing commands drops their approval.
+        approve_authored(&mut s, "new.yml", Some(&run_pack(&["a"])), &run_pack(&[]));
+        assert!(!s.approved_commands.contains_key("new.yml"));
     }
 
     #[test]

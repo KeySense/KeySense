@@ -15,7 +15,8 @@
           .map((s, i) => ({ ...s, i }))
           .filter((s) => !q || s.trigger.toLowerCase().includes(q) || s.replace.toLowerCase().includes(q)),
       }))
-      .filter((g) => g.rows.length || !q);
+      // Hotkey-only packs belong on the Hotkeys page, not as "Empty pack." here.
+      .filter((g) => g.rows.length || (!q && !g.hotkeys.length));
   });
   const total = $derived(app.packs.reduce((n, p) => n + p.snippets.length, 0));
   const oneLine = (s: string) => s.replace(/\r?\n/g, " ↵ ").replace(/\t/g, "⇥ ");

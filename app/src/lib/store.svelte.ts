@@ -4,7 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 export type Snippet = { trigger: string; replace: string; word?: boolean };
-export type Hotkey = { keys: string; replace: string };
+export type Hotkey = { keys: string; replace?: string; open?: string; run?: string; only_in?: string[] };
+export type ActionKind = "replace" | "open" | "run";
+export const actionOf = (h: Hotkey): ActionKind => (h.run != null ? "run" : h.open != null ? "open" : "replace");
 export type Pack = {
   file: string;
   name: string;
@@ -12,9 +14,10 @@ export type Pack = {
   enabled: boolean;
   snippets: Snippet[];
   hotkeys: Hotkey[];
+  pendingCommands: string[];
 };
 export type Settings = { exclude: string[]; disabled_packs?: string[]; pause_hotkey?: string | null };
-export type Template = { id: string; name: string; description: string; snippets: number };
+export type Template = { id: string; name: string; description: string; snippets: number; hotkeys: number };
 type StateView = {
   packs: Pack[];
   settings: Settings;
@@ -64,6 +67,8 @@ export const setAutostart = (enabled: boolean) => invoke("set_autostart", { enab
 export const setHotkeysSuspended = (suspended: boolean) => invoke("set_hotkeys_suspended", { suspended });
 export const runningApps = () => invoke<string[]>("running_apps");
 export const openConfigDir = () => invoke("open_config_dir");
+export const altgrConflict = (keys: string) => invoke<string | null>("altgr_conflict", { keys });
+export const approveCommands = (file: string) => invoke("approve_commands", { file });
 export const checkUpdate = () => invoke<{ version: string } | null>("check_update");
 export const installUpdate = () => invoke("install_update");
 export const preview = (template: string) =>
@@ -100,6 +105,7 @@ export async function saveItem<K extends Kind>(
     enabled: true,
     snippets: [],
     hotkeys: [],
+    pendingCommands: [],
   };
   await savePack({ ...p, [kind]: [...p[kind], item] });
 }

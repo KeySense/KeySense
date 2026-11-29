@@ -1,9 +1,16 @@
 <script lang="ts">
-  import { keyParts, setHotkeysSuspended } from "$lib/store.svelte";
+  import { altgrConflict, keyParts, setHotkeysSuspended } from "$lib/store.svelte";
 
   type Props = { value: string | null | undefined; placeholder?: string; onchange?: (keys: string) => void };
   let { value = $bindable(), placeholder = "Click to record", onchange }: Props = $props();
   let recording = $state(false);
+  // Ctrl+Alt+key is AltGr on many layouts; binding it would stop that character being typed.
+  let blocks = $state<string | null>(null);
+  $effect(() => {
+    const keys = value;
+    blocks = null;
+    if (keys) altgrConflict(keys).then((c) => keys === value && (blocks = c));
+  });
   let hint = $state("");
 
   // Output format matches the Rust shortcut parser (tested in commands.rs): "ctrl+alt+k".
@@ -61,3 +68,8 @@
   {/if}
 </button>
 {#if hint}<p class="mt-2 text-xs text-warn">{hint}</p>{/if}
+{#if blocks && !recording && value}
+  <p class="mt-2 text-xs leading-relaxed text-warn">
+    On your keyboard {keyParts(value).join("+")} types "{blocks}". While this hotkey exists you can't type that character.
+  </p>
+{/if}

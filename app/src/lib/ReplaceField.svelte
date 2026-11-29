@@ -1,8 +1,25 @@
 <script lang="ts">
-  import { CalendarDays, Clock, Clipboard, TextCursor } from "@lucide/svelte";
+  import { CalendarDays, Clock, Clipboard, TextCursor, TextSelect, Keyboard } from "@lucide/svelte";
   import { preview } from "$lib/store.svelte";
 
-  let { value = $bindable() }: { value: string } = $props();
+  type Props = {
+    value: string;
+    label?: string;
+    rows?: number;
+    placeholder?: string;
+    /** Offer {selection}; only hotkeys have a selection (snippets are typed, not selected). */
+    withSelection?: boolean;
+    /** Typing-only variables ({cursor}, {key:...}) make no sense for a URL. */
+    typing?: boolean;
+  };
+  let {
+    value = $bindable(),
+    label = "Replace with",
+    rows = 7,
+    placeholder = "Best regards,\nLiam",
+    withSelection = false,
+    typing = true,
+  }: Props = $props();
   let textarea: HTMLTextAreaElement;
 
   // Live preview through the real Rust expander (same code the engine runs).
@@ -27,22 +44,26 @@
     });
   }
 
-  const vars = [
-    { token: "{date}", label: "Date", icon: CalendarDays },
-    { token: "{time}", label: "Time", icon: Clock },
-    { token: "{clipboard}", label: "Clipboard", icon: Clipboard },
-    { token: "{cursor}", label: "Cursor", icon: TextCursor },
-  ];
+  const vars = $derived(
+    [
+      withSelection && { token: typing ? "{selection}" : "{selection:url}", label: "Selection", icon: TextSelect },
+      { token: "{date}", label: "Date", icon: CalendarDays },
+      { token: "{time}", label: "Time", icon: Clock },
+      { token: typing ? "{clipboard}" : "{clipboard:url}", label: "Clipboard", icon: Clipboard },
+      typing && { token: "{cursor}", label: "Cursor", icon: TextCursor },
+      typing && { token: "{key:enter}", label: "Key press", icon: Keyboard },
+    ].filter((v) => !!v),
+  );
 </script>
 
 <label class="block">
-  <span class="mb-2 block text-xs font-semibold uppercase tracking-wider text-muted">Replace with</span>
+  <span class="mb-2 block text-xs font-semibold uppercase tracking-wider text-muted">{label}</span>
   <textarea
     bind:this={textarea}
     bind:value
-    rows="7"
+    {rows}
     spellcheck="false"
-    placeholder="Best regards,&#10;Liam"
+    {placeholder}
     class="w-full resize-y rounded-lg border border-line bg-bg px-3.5 py-3 font-mono text-[13px] leading-relaxed outline-none transition-colors placeholder:text-muted/50 focus:border-blue-soft/70"
   ></textarea>
   <div class="mt-2 flex flex-wrap gap-1.5">

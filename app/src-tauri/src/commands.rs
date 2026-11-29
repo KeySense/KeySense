@@ -1,8 +1,8 @@
 //! App state shared by the tray, the file watcher and the `#[tauri::command]`s the UI calls.
 
-use crate::config::{self, Hotkey, Loaded, Pack, Settings, Snippet};
+use crate::config::{self, Action, Hotkey, Loaded, Pack, Settings, Snippet};
 use crate::engine::Msg;
-use crate::expand::expand;
+use crate::expand::{expand, Ctx};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -26,6 +26,8 @@ pub struct AppState {
     pub pause_item: CheckMenuItem<Wry>,
     /// Registered global shortcut id -> what it does.
     pub hotkeys: Mutex<HashMap<u32, HotkeyAction>>,
+    /// Shortcuts currently registered, to skip re-registering on every focus change.
+    pub active_hotkeys: Mutex<Vec<String>>,
     /// True while the UI records a new shortcut, so existing ones don't swallow the keys.
     pub hotkeys_suspended: AtomicBool,
 }
@@ -33,7 +35,7 @@ pub struct AppState {
 #[derive(Clone)]
 pub enum HotkeyAction {
     Pause,
-    Type(String),
+    Act(Action),
 }
 
 #[derive(Serialize)]
@@ -45,6 +47,8 @@ pub struct PackView {
     enabled: bool,
     snippets: Vec<Snippet>,
     hotkeys: Vec<Hotkey>,
+    /// `run:` commands that need the user's approval before they can run.
+    pending_commands: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -54,6 +58,7 @@ pub struct TemplateView {
     name: String,
     description: String,
     snippets: usize,
+    hotkeys: usize,
 }
 
 #[derive(Serialize)]
@@ -78,8 +83,9 @@ pub struct Preview {
 pub fn reload(app: &AppHandle) {
     let st = app.state::<AppState>();
     let mut loaded = config::load(&st.dir);
-    let hotkey_errors = register_hotkeys(app, &loaded);
-    loaded.errors.extend(hotkey_errors);
+    let mut errors = validate_hotkeys(&loaded);
+    errors.extend(register_hotkeys(app, &loaded, true));
+    loaded.errors.extend(errors);
     let _ = st
         .tx
         .send(Msg::Reload(loaded.snippets(), loaded.settings.clone()));
@@ -87,33 +93,61 @@ pub fn reload(app: &AppHandle) {
     let _ = app.emit("state-changed", ());
 }
 
-/// Re-registers every global shortcut from scratch; returns problems for the error banner.
-fn register_hotkeys(app: &AppHandle, loaded: &Loaded) -> Vec<String> {
+/// Checks every hotkey's shortcut syntax up front, so per-app hotkeys report mistakes
+/// even while their app isn't focused.
+fn validate_hotkeys(loaded: &Loaded) -> Vec<String> {
+    let pause = loaded.settings.pause_hotkey.iter().cloned();
+    let all = loaded
+        .packs
+        .iter()
+        .flat_map(|(_, p)| p.hotkeys.iter().map(|h| h.keys.clone()));
+    pause
+        .chain(all)
+        .filter_map(|keys| {
+            keys.parse::<Shortcut>()
+                .err()
+                .map(|e| format!("hotkey `{keys}` is not a valid shortcut: {e}"))
+        })
+        .collect()
+}
+
+/// Registers the hotkeys that apply to the foreground app. With `force` false it does
+/// nothing when that set hasn't changed, so focus changes stay cheap.
+fn register_hotkeys(app: &AppHandle, loaded: &Loaded, force: bool) -> Vec<String> {
     let st = app.state::<AppState>();
-    let gs = app.global_shortcut();
-    let _ = gs.unregister_all();
-    let mut map = st.hotkeys.lock().unwrap();
-    map.clear();
-    if st.hotkeys_suspended.load(Ordering::Relaxed) {
-        return vec![];
-    }
+    let suspended = st.hotkeys_suspended.load(Ordering::Relaxed);
+    let fg = crate::platform::foreground_exe().unwrap_or_default();
     let pause = loaded
         .settings
         .pause_hotkey
         .iter()
         .map(|k| (k.clone(), HotkeyAction::Pause));
-    let typed = loaded
+    let actions = loaded
         .hotkeys()
         .into_iter()
-        .map(|h| (h.keys, HotkeyAction::Type(h.replace)));
+        .filter(|(h, _)| {
+            h.only_in.is_empty() || h.only_in.iter().any(|x| x.eq_ignore_ascii_case(&fg))
+        })
+        .map(|(h, a)| (h.keys, HotkeyAction::Act(a)));
+    let wanted: Vec<_> = if suspended {
+        vec![]
+    } else {
+        pause.chain(actions).collect()
+    };
+    let signature: Vec<String> = wanted.iter().map(|(k, _)| k.to_lowercase()).collect();
+
+    let mut active = st.active_hotkeys.lock().unwrap();
+    if !force && *active == signature {
+        return vec![];
+    }
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    let mut map = st.hotkeys.lock().unwrap();
+    map.clear();
     let mut errors = Vec::new();
-    for (keys, action) in pause.chain(typed) {
-        let sc: Shortcut = match keys.parse() {
-            Ok(sc) => sc,
-            Err(e) => {
-                errors.push(format!("hotkey `{keys}` is not a valid shortcut: {e}"));
-                continue;
-            }
+    for (keys, action) in wanted {
+        let Ok(sc) = keys.parse::<Shortcut>() else {
+            continue; // reported by validate_hotkeys
         };
         if map.contains_key(&sc.id()) {
             errors.push(format!("hotkey `{keys}` is assigned twice"));
@@ -127,7 +161,26 @@ fn register_hotkeys(app: &AppHandle, loaded: &Loaded) -> Vec<String> {
         }
         map.insert(sc.id(), action);
     }
+    *active = signature;
     errors
+}
+
+/// Foreground app changed: swap in that app's `only_in` hotkeys.
+pub fn refresh_hotkeys(app: &AppHandle) {
+    // The keyboard hook can report focus changes before setup has registered the state.
+    let Some(st) = app.try_state::<AppState>() else {
+        return;
+    };
+    let loaded = st.loaded.lock().unwrap();
+    for e in register_hotkeys(app, &loaded, false) {
+        report_error(app, e);
+    }
+}
+
+/// Action failures happen outside the app; surface them as a toast in the UI.
+pub fn report_error(app: &AppHandle, message: String) {
+    eprintln!("keysense: {message}");
+    let _ = app.emit("action-error", message);
 }
 
 /// Global shortcut callback (registered in lib.rs).
@@ -139,8 +192,8 @@ pub fn on_shortcut(app: &AppHandle, sc: &Shortcut, state: ShortcutState) {
     let action = st.hotkeys.lock().unwrap().get(&sc.id()).cloned();
     match action {
         Some(HotkeyAction::Pause) => set_paused_inner(app, !st.paused.load(Ordering::Relaxed)),
-        Some(HotkeyAction::Type(t)) => {
-            let _ = st.tx.send(Msg::Type(t));
+        Some(HotkeyAction::Act(a)) => {
+            let _ = st.tx.send(Msg::Hotkey(a));
         }
         None => {}
     }
@@ -193,6 +246,7 @@ pub fn get_state(app: AppHandle, st: State<AppState>) -> StateView {
                 let file = config::file_name(path);
                 PackView {
                     enabled: !loaded.settings.disabled_packs.contains(&file),
+                    pending_commands: config::pending_commands(&loaded.settings, &file, p),
                     file,
                     name: p.name.clone(),
                     description: p.description.clone(),
@@ -211,9 +265,33 @@ pub fn get_state(app: AppHandle, st: State<AppState>) -> StateView {
 
 #[tauri::command]
 pub fn save_pack(app: AppHandle, file: String, pack: Pack) -> Result<(), String> {
+    for h in &pack.hotkeys {
+        h.check()?;
+    }
+    let prev = disk_pack(&app, &file);
     config::save_pack(&app.state::<AppState>().dir, &file, &pack)?;
-    reload(&app);
-    Ok(())
+    // Commands typed in the app are approved; ones that arrived via import stay pending.
+    update_settings(&app, |s| {
+        config::approve_authored(s, &file, prev.as_ref(), &pack)
+    })
+}
+
+fn disk_pack(app: &AppHandle, file: &str) -> Option<Pack> {
+    config::load(&app.state::<AppState>().dir)
+        .packs
+        .into_iter()
+        .find(|(p, _)| config::file_name(p) == file)
+        .map(|(_, p)| p)
+}
+
+/// The user read a pack's `run:` commands on the Packs page and allowed them.
+#[tauri::command]
+pub fn approve_commands(app: AppHandle, file: String) -> Result<(), String> {
+    let pack = disk_pack(&app, &file).ok_or_else(|| format!("{file} not found"))?;
+    update_settings(&app, |s| {
+        let pending = config::pending_commands(s, &file, &pack);
+        s.approved_commands.entry(file).or_default().extend(pending);
+    })
 }
 
 #[tauri::command]
@@ -266,6 +344,7 @@ pub fn templates() -> Vec<TemplateView> {
                 name: p.name,
                 description: p.description,
                 snippets: p.snippets.len(),
+                hotkeys: p.hotkeys.len(),
             })
         })
         .collect()
@@ -326,13 +405,26 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
 pub fn set_hotkeys_suspended(app: AppHandle, suspended: bool) {
     let st = app.state::<AppState>();
     st.hotkeys_suspended.store(suspended, Ordering::Relaxed);
-    let loaded = config::load(&st.dir);
-    let _ = register_hotkeys(&app, &loaded);
+    let loaded = st.loaded.lock().unwrap();
+    let _ = register_hotkeys(&app, &loaded, true);
 }
 
 #[tauri::command]
 pub fn running_apps() -> Vec<String> {
     crate::platform::running_apps()
+}
+
+/// If `keys` is Ctrl+Alt(+Shift)+key and that types a character on this keyboard layout
+/// (AltGr), returns it: registering the hotkey would block typing that character.
+#[tauri::command]
+pub fn altgr_conflict(keys: String) -> Option<char> {
+    use crate::keys::{VK_CONTROL, VK_LWIN, VK_MENU, VK_SHIFT};
+    let combo = crate::keys::parse(&keys).ok()?;
+    let has = |m| combo.mods.contains(&m);
+    if !(has(VK_CONTROL) && has(VK_MENU)) || has(VK_LWIN) {
+        return None;
+    }
+    crate::platform::altgr_char(combo.vk, has(VK_SHIFT))
 }
 
 #[tauri::command]
@@ -342,11 +434,16 @@ pub fn set_paused(app: AppHandle, paused: bool) {
 
 #[tauri::command]
 pub fn preview(app: AppHandle, template: String) -> Preview {
-    let e = expand(&template, &chrono::Local::now(), &|| {
-        app.clipboard().read_text().ok()
-    });
+    let clipboard = || app.clipboard().read_text().ok();
+    let ctx = Ctx {
+        now: chrono::Local::now(),
+        clipboard: &clipboard,
+        // Capturing a real selection here would send Ctrl+C into the KeySense window.
+        selection: &|| Some("selected text".into()),
+    };
+    let e = expand(&template, &ctx);
     Preview {
-        text: e.text,
+        text: e.text(),
         cursor_back: e.cursor_back,
     }
 }

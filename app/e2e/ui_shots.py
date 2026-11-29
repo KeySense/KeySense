@@ -27,7 +27,19 @@ STATE = {
                 {"trigger": ";sig", "replace": "Best regards,\n{cursor}"},
                 {"trigger": ";now", "replace": "{date:%d/%m/%Y} {time}"},
             ],
-            "hotkeys": [{"keys": "ctrl+alt+e", "replace": "liam@example.com"}],
+            "hotkeys": [
+                {"keys": "ctrl+alt+e", "replace": "liam@example.com"},
+                {
+                    "keys": "ctrl+alt+g",
+                    "open": "https://www.google.com/search?q={selection:url}",
+                },
+                {
+                    "keys": "ctrl+alt+j",
+                    "run": "python scripts/pretty_json.py",
+                    "only_in": ["Code.exe"],
+                },
+            ],
+            "pendingCommands": [],
         },
         {
             "file": "gaming.yml",
@@ -37,7 +49,10 @@ STATE = {
             "snippets": [
                 {"trigger": "glhf", "replace": "good luck, have fun", "word": True}
             ],
-            "hotkeys": [],
+            "hotkeys": [
+                {"keys": "ctrl+alt+x", "run": "powershell -File scripts\\cleanup.ps1"}
+            ],
+            "pendingCommands": ["powershell -File scripts\\cleanup.ps1"],
         },
     ],
     "settings": {"exclude": ["valorant.exe"], "pause_hotkey": "ctrl+alt+p"},
@@ -120,6 +135,12 @@ def main(out: Path) -> None:
         page.get_by_role("button", name="Ctrl Alt E", exact=True).click()
         page.keyboard.press("Control+Shift+KeyK")
         shot(page, out, "5-hotkey-recorded")
+        page.keyboard.press("Escape")
+        page.get_by_text("google.com/search").click()
+        shot(page, out, "5b-hotkey-open")
+        page.get_by_role("button", name="Run command").click()
+        page.get_by_role("checkbox").check()
+        shot(page, out, "5c-hotkey-run")
         page.keyboard.press("Escape")
 
         page.get_by_role("link", name="Packs").click()
