@@ -16,7 +16,8 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, SetWindowsHookExW,
-    HC_ACTION, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
+    HC_ACTION, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_MBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
 };
 
 /// Tag on every event we inject, so the hook skips our own output (v1's feedback loop)
@@ -46,9 +47,32 @@ pub fn start_hook(tx: Sender<Msg>) {
             eprintln!("keysense: failed to install keyboard hook: {e}");
             return;
         }
+        // Without it, clicking into another spot of the same window goes unnoticed and the
+        // matcher keeps judging word boundaries from text that is no longer next to the caret.
+        if let Err(e) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0) {
+            eprintln!("keysense: failed to install mouse hook: {e}");
+        }
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
     });
+}
+
+/// A click almost always moves the caret: forget what was typed, like the arrow keys do.
+/// Runs for every mouse move too, so it only compares one number before passing on.
+unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let msg = wparam.0 as u32;
+    if code == HC_ACTION as i32
+        && matches!(
+            msg,
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN
+        )
+    {
+        STATE.with_borrow_mut(|st| st.dead = None);
+        if let Some(tx) = TX.get() {
+            let _ = tx.send(Msg::Key(KeyEvent::Reset));
+        }
+    }
+    CallNextHookEx(None, code, wparam, lparam)
 }
 
 unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
