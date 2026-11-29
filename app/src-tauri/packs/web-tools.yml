@@ -3,6 +3,7 @@ description: Highlight text anywhere, then search it, translate it or change its
 hotkeys:
   - keys: ctrl+alt+g
     open: "https://www.google.com/search?q={selection:trim|url}"
+    follow_links: true
   - keys: ctrl+alt+h
     open: "https://translate.google.com/?sl=auto&tl=en&op=translate&text={selection:trim|url}"
   - keys: ctrl+alt+k
