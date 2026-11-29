@@ -1,6 +1,6 @@
 [package]
 name = "keysense"
-version = "2.2.0"
+version = "2.3.0"
 description = "Text expander: type a trigger, get the replacement"
 authors = ["Liam Arguedas"]
 license = "GPL-3.0"

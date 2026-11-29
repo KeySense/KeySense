@@ -1,6 +1,6 @@
 {
   "name": "keysense",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "KeySense text expander",
   "type": "module",
   "scripts": {
