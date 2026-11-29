@@ -28,7 +28,7 @@
       <Search size={16} class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
       <input
         bind:value={query}
-        placeholder="Search {total} snippets"
+        placeholder="Search {total} {total === 1 ? 'snippet' : 'snippets'}"
         spellcheck="false"
         class="w-full rounded-xl border border-line bg-surface py-2.5 pl-10 pr-4 text-sm outline-none transition-colors placeholder:text-muted/70 focus:border-blue-soft/60"
       />
