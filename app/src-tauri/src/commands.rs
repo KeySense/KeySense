@@ -125,9 +125,7 @@ fn register_hotkeys(app: &AppHandle, loaded: &Loaded, force: bool) -> Vec<String
     let actions = loaded
         .hotkeys()
         .into_iter()
-        .filter(|(h, _)| {
-            h.only_in.is_empty() || h.only_in.iter().any(|x| x.eq_ignore_ascii_case(&fg))
-        })
+        .filter(|(h, _)| crate::config::active_in(&h.only_in, &fg))
         .map(|(h, a)| (h.keys, HotkeyAction::Act(a)));
     let wanted: Vec<_> = if suspended {
         vec![]

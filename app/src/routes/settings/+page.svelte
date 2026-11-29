@@ -1,5 +1,12 @@
 <script lang="ts">
-  import { FolderOpen, X, Plus, RefreshCw } from "@lucide/svelte";
+  import { FolderOpen, X, Plus, RefreshCw, Monitor, Sun, Moon } from "@lucide/svelte";
+  import { theme, setTheme, type Theme } from "$lib/theme.svelte";
+
+  const themes: { id: Theme; label: string; icon: typeof Sun }[] = [
+    { id: "system", label: "System", icon: Monitor },
+    { id: "light", label: "Light", icon: Sun },
+    { id: "dark", label: "Dark", icon: Moon },
+  ];
   import { app, setPaused, saveSettings, openConfigDir, setAutostart, runningApps, type Settings } from "$lib/store.svelte";
   import KeyRecorder from "$lib/KeyRecorder.svelte";
 
@@ -64,6 +71,23 @@
     <div class="flex items-center justify-between gap-6 px-6 py-5">
       <div>{@render heading("Start with Windows", "Launches quietly into the tray when you sign in.")}</div>
       {@render toggle(app.autostart, "Start with Windows", () => attempt(() => setAutostart(!app.autostart)))}
+    </div>
+    <div class="flex items-center justify-between gap-6 px-6 py-5">
+      <div>{@render heading("Appearance", "System follows your Windows light or dark setting.")}</div>
+      <div class="flex shrink-0 gap-1 rounded-lg border border-line bg-bg p-1" role="radiogroup" aria-label="Appearance">
+        {#each themes as t}
+          <button
+            role="radio"
+            aria-checked={theme.value === t.id}
+            onclick={() => setTheme(t.id)}
+            class="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors
+              {theme.value === t.id ? 'bg-surface-2 text-text shadow-sm' : 'text-muted hover:text-text'}"
+          >
+            <t.icon size={14} />
+            {t.label}
+          </button>
+        {/each}
+      </div>
     </div>
     <div class="flex items-center justify-between gap-6 px-6 py-5">
       <div class="min-w-0">{@render heading("Pause shortcut", "Toggle expansion from anywhere.")}</div>

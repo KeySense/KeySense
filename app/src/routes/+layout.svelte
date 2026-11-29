@@ -1,5 +1,6 @@
 <script lang="ts">
   import "../app.css";
+  import "$lib/theme.svelte"; // applies the saved theme before first paint
   import { page } from "$app/state";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { getVersion } from "@tauri-apps/api/app";

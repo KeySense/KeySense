@@ -5,6 +5,7 @@
   import Drawer from "$lib/Drawer.svelte";
   import ReplaceField from "$lib/ReplaceField.svelte";
   import PackSelect from "$lib/PackSelect.svelte";
+  import OnlyInApps from "$lib/OnlyInApps.svelte";
 
   type Props = {
     /** Pack file + index of the snippet being edited; index null = new snippet. */
@@ -23,6 +24,14 @@
   ]);
   let draft = $state<Snippet>(original ? { ...original } : { trigger: "", replace: "", word: false });
   let targetFile = $state(initialFile);
+  let onlyIn = $state<string[]>(original?.only_in ?? []);
+  let limited = $state(!!original?.only_in?.length);
+
+  function item(): Snippet {
+    const s: Snippet = { trigger: draft.trigger, replace: draft.replace, word: !!draft.word };
+    if (limited && onlyIn.length) s.only_in = onlyIn;
+    return s;
+  }
 
   // Only enabled packs can collide at runtime.
   const others = $derived(
@@ -46,7 +55,7 @@
   title={at === null ? "New snippet" : "Edit snippet"}
   canSave={!!trigger && !duplicate}
   {onclose}
-  onsave={() => saveItem("snippets", from, at, targetFile, { trigger: draft.trigger, replace: draft.replace, word: !!draft.word })}
+  onsave={() => saveItem("snippets", from, at, targetFile, item())}
   ondelete={from && at !== null ? () => removeItem("snippets", from, at) : undefined}
 >
   <label class="block">
@@ -91,5 +100,6 @@
   </div>
 
   <ReplaceField bind:value={draft.replace} />
+  <OnlyInApps bind:limited bind:value={onlyIn} what="snippet" />
   <PackSelect bind:value={targetFile} />
 </Drawer>

@@ -88,15 +88,20 @@
               >{#each oneLine(s.replace).split(/(\{[^{}]*\})/) as part, k}{#if k % 2}<span class="text-blue-soft">{part}</span
                   >{:else}{part}{/if}{/each}</span
             >
-            {#if s.word}
-              <span
-                title="Waits for space or punctuation"
-                class="rounded-md border border-line px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted"
-                >after space</span
-              >
-            {:else}
-              <span></span>
-            {/if}
+            <span class="flex justify-end gap-1.5">
+              {#if s.only_in?.length}
+                <span title="Only expands in {s.only_in.join(', ')}" class="max-w-40 truncate rounded-md border border-line px-1.5 py-0.5 font-mono text-[10px] text-muted"
+                  >only {s.only_in.join(", ")}</span
+                >
+              {/if}
+              {#if s.word}
+                <span
+                  title="Waits for space or punctuation"
+                  class="rounded-md border border-line px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted"
+                  >after space</span
+                >
+              {/if}
+            </span>
           </button>
         {:else}
           <p class="px-5 py-4 text-sm text-muted">Empty pack.</p>

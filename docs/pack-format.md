@@ -41,6 +41,7 @@ hotkeys:
 | `trigger` | yes | What you type. |
 | `replace` | yes | What it becomes. Multiline text is fine; use YAML's `\|-` block for it. |
 | `word` | no | `true` waits for a space, Enter, Tab or punctuation before expanding. Default `false`. |
+| `only_in` | no | Executable names where the snippet expands, e.g. `[OUTLOOK.EXE, Discord.exe]`. Everywhere else the trigger is just typed. |
 
 ### When a snippet fires
 

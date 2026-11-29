@@ -1,6 +1,6 @@
 //! Engine thread: hook events -> matcher -> expand -> inject, plus hotkey actions.
 
-use crate::config::{open_allowed, Action, Settings, Snippet};
+use crate::config::{active_in, open_allowed, Action, Settings, Snippet};
 use crate::expand::{expand, Ctx, Out};
 use crate::matcher::{KeyEvent, Matcher};
 use crate::platform;
@@ -42,19 +42,21 @@ pub fn spawn(paused: Arc<AtomicBool>, io: Io) -> Sender<Msg> {
     let me = tx.clone();
     let on_error = io.on_error.clone();
     std::thread::spawn(move || {
+        let mut snippets = Vec::new();
         let mut matcher = Matcher::new(vec![]);
         let mut settings = Settings::default();
         let mut excluded = is_excluded(&settings);
         for msg in rx {
             match msg {
                 Msg::Reload(s, st) => {
-                    matcher = Matcher::new(s);
+                    snippets = s;
+                    matcher = matcher_for(&snippets);
                     settings = st;
                     excluded = is_excluded(&settings);
                 }
                 Msg::Focus => {
                     excluded = is_excluded(&settings);
-                    matcher.feed(KeyEvent::Reset);
+                    matcher = matcher_for(&snippets); // starts empty, so this also resets
                     (io.on_focus)();
                 }
                 Msg::Key(_) | Msg::Hotkey(_) | Msg::Typed(_)
@@ -189,6 +191,18 @@ fn shell(cmd: &str) -> Command {
         .raw_arg(format!("\"{cmd}\""))
         .creation_flags(CREATE_NO_WINDOW);
     c
+}
+
+/// A matcher over the snippets allowed in the app in front (`only_in`).
+fn matcher_for(snippets: &[Snippet]) -> Matcher {
+    let exe = platform::foreground_exe().unwrap_or_default();
+    Matcher::new(
+        snippets
+            .iter()
+            .filter(|s| active_in(&s.only_in, &exe))
+            .cloned()
+            .collect(),
+    )
 }
 
 fn is_excluded(settings: &Settings) -> bool {

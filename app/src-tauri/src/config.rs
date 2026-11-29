@@ -9,13 +9,21 @@ use std::path::{Path, PathBuf};
 
 pub const EXAMPLES_PACK: &str = include_str!("../packs/examples.yml");
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 pub struct Snippet {
     pub trigger: String,
     pub replace: String,
     /// Wait for a separator (space, Enter, punctuation) instead of firing as soon as the trigger is typed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub word: bool,
+    /// Executable names where this snippet expands; empty = everywhere.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only_in: Vec<String>,
+}
+
+/// Whether something limited to `only_in` (empty = everywhere) is active while `exe` is in front.
+pub fn active_in(only_in: &[String], exe: &str) -> bool {
+    only_in.is_empty() || only_in.iter().any(|x| x.eq_ignore_ascii_case(exe))
 }
 
 /// A global shortcut (e.g. `ctrl+alt+k`) with exactly one action: type `replace`,
@@ -507,11 +515,20 @@ mod tests {
     }
 
     #[test]
+    fn only_in_matches_exe_names_case_insensitively() {
+        assert!(active_in(&[], "anything.exe"));
+        assert!(active_in(&["Code.exe".into()], "code.EXE"));
+        assert!(!active_in(&["Code.exe".into()], "notepad.exe"));
+        assert!(!active_in(&["Code.exe".into()], "")); // unknown foreground app
+    }
+
+    #[test]
     fn instant_prefix_shadowing_is_reported() {
         let snip = |t: &str, word| Snippet {
             trigger: t.into(),
             replace: "x".into(),
             word,
+            ..Default::default()
         };
         assert_eq!(shadowed(&[snip("gg", false), snip("ggwp", false)]).len(), 1);
         assert!(shadowed(&[snip("gg", true), snip("ggwp", false)]).is_empty());
@@ -541,6 +558,7 @@ mod tests {
                 trigger: ";hi".into(),
                 replace: "Olá,\n\tlinha {cursor}".into(),
                 word: true,
+                only_in: vec!["Code.exe".into()],
             }],
             hotkeys: vec![Hotkey {
                 keys: "ctrl+alt+k".into(),
@@ -558,8 +576,7 @@ mod tests {
             name: "x".into(),
             snippets: vec![Snippet {
                 trigger: "".into(),
-                replace: "".into(),
-                word: false,
+                ..Default::default()
             }],
             ..Default::default()
         };
